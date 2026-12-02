@@ -44,7 +44,7 @@ export default function TaskFiltersPanel({
     <div className="space-y-4 rounded-lg bg-gray-50 p-4 dark:bg-gray-800">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">{t('filters.status')}</label>
+          <label className="mb-1 block text-sm font-medium text-foreground">{t('filters.status')}</label>
           <select
             value={statusFilter}
             onChange={(event) => onStatusFilterChange(event.target.value)}
@@ -60,7 +60,7 @@ export default function TaskFiltersPanel({
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">{t('filters.priority')}</label>
+          <label className="mb-1 block text-sm font-medium text-foreground">{t('filters.priority')}</label>
           <select
             value={priorityFilter}
             onChange={(event) => onPriorityFilterChange(event.target.value)}
@@ -76,7 +76,7 @@ export default function TaskFiltersPanel({
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">{t('filters.sortBy')}</label>
+          <label className="mb-1 block text-sm font-medium text-foreground">{t('filters.sortBy')}</label>
           <select
             value={`${sortField}-${sortOrder}`}
             onChange={(event) => {
@@ -98,7 +98,7 @@ export default function TaskFiltersPanel({
       </div>
 
       <div className="flex items-center justify-between">
-        <div className="text-sm text-gray-600 dark:text-gray-400">
+        <div className="text-sm text-muted-foreground">
           {t('filters.showing', { filtered: filteredTaskCount, total: totalTaskCount })}
         </div>
         <button onClick={onClearFilters} className="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">

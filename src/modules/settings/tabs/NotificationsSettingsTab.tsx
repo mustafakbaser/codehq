@@ -102,7 +102,7 @@ export default function NotificationsSettingsTab({
                 )}
               </div>
               {desktopNotifications?.lastError && (
-                <p className="text-sm text-red-600 dark:text-red-400">{desktopNotifications.lastError}</p>
+                <p className="text-sm text-red-700 dark:text-red-400">{desktopNotifications.lastError}</p>
               )}
             </div>
           )}

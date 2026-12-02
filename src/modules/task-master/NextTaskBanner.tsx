@@ -29,7 +29,7 @@ function PriorityIndicator({ priority }: { priority?: string }) {
   if (priority === 'high') {
     return (
       <div className="flex h-4 w-4 items-center justify-center rounded bg-red-100 dark:bg-red-900/50" title={t('tasks:priorities.highTitle')}>
-        <Zap className="h-2.5 w-2.5 text-red-600 dark:text-red-400" />
+        <Zap className="h-2.5 w-2.5 text-red-700 dark:text-red-400" />
       </div>
     );
   }
@@ -37,14 +37,14 @@ function PriorityIndicator({ priority }: { priority?: string }) {
   if (priority === 'medium') {
     return (
       <div className="flex h-4 w-4 items-center justify-center rounded bg-amber-100 dark:bg-amber-900/50" title={t('tasks:priorities.mediumTitle')}>
-        <Flag className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" />
+        <Flag className="h-2.5 w-2.5 text-amber-800 dark:text-amber-400" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-4 w-4 items-center justify-center rounded bg-gray-100 dark:bg-gray-800" title={t('tasks:priorities.lowTitle')}>
-      <Circle className="h-2.5 w-2.5 text-gray-400 dark:text-gray-500" />
+    <div className="flex h-4 w-4 items-center justify-center rounded bg-muted" title={t('tasks:priorities.lowTitle')}>
+      <Circle className="h-2.5 w-2.5 text-muted-foreground" />
     </div>
   );
 }
@@ -87,7 +87,7 @@ export default function NextTaskBanner({ onShowAllTasks = null, onStartTask = nu
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
               <List className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <p className="text-sm font-medium text-gray-900 dark:text-white">{t('tasks:notConfigured.title')}</p>
+              <p className="text-sm font-medium text-foreground">{t('tasks:notConfigured.title')}</p>
             </div>
 
             <button
@@ -192,12 +192,12 @@ export default function NextTaskBanner({ onShowAllTasks = null, onStartTask = nu
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-            <span className="text-sm font-medium text-gray-900 dark:text-white">
+            <span className="text-sm font-medium text-foreground">
               {completedTasks === tasks.length ? t('tasks:banner.allComplete') : t('tasks:banner.noPending')}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-600 dark:text-gray-400">
+            <span className="text-xs text-muted-foreground">
               {completedTasks}/{tasks.length}
             </span>
             {onShowAllTasks && (

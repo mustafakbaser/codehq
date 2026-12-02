@@ -145,6 +145,7 @@ function ClaudePermissions({
             disabled={!newAllowedTool.trim()}
             size="sm"
             className="h-10 px-4"
+            aria-label={t('permissions.actions.add')}
           >
             <Plus className="mr-2 h-4 w-4 sm:mr-0" />
             <span className="sm:hidden">{t('permissions.actions.add')}</span>
@@ -180,6 +181,7 @@ function ClaudePermissions({
                 size="sm"
                 onClick={() => onAllowedToolsChange(removeValue(allowedTools, tool))}
                 className="text-green-600 hover:text-green-700"
+                aria-label={t('common:buttons.delete')}
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -218,6 +220,7 @@ function ClaudePermissions({
             disabled={!newDisallowedTool.trim()}
             size="sm"
             className="h-10 px-4"
+            aria-label={t('permissions.actions.add')}
           >
             <Plus className="mr-2 h-4 w-4 sm:mr-0" />
             <span className="sm:hidden">{t('permissions.actions.add')}</span>
@@ -233,6 +236,7 @@ function ClaudePermissions({
                 size="sm"
                 onClick={() => onDisallowedToolsChange(removeValue(disallowedTools, tool))}
                 className="text-red-600 hover:text-red-700"
+                aria-label={t('common:buttons.delete')}
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -359,6 +363,7 @@ function CursorPermissions({
             disabled={!newAllowedCommand.trim()}
             size="sm"
             className="h-10 px-4"
+            aria-label={t('permissions.actions.add')}
           >
             <Plus className="mr-2 h-4 w-4 sm:mr-0" />
             <span className="sm:hidden">{t('permissions.actions.add')}</span>
@@ -394,6 +399,7 @@ function CursorPermissions({
                 size="sm"
                 onClick={() => onAllowedCommandsChange(removeValue(allowedCommands, command))}
                 className="text-green-600 hover:text-green-700"
+                aria-label={t('common:buttons.delete')}
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -432,6 +438,7 @@ function CursorPermissions({
             disabled={!newDisallowedCommand.trim()}
             size="sm"
             className="h-10 px-4"
+            aria-label={t('permissions.actions.add')}
           >
             <Plus className="mr-2 h-4 w-4 sm:mr-0" />
             <span className="sm:hidden">{t('permissions.actions.add')}</span>
@@ -447,6 +454,7 @@ function CursorPermissions({
                 size="sm"
                 onClick={() => onDisallowedCommandsChange(removeValue(disallowedCommands, command))}
                 className="text-red-600 hover:text-red-700"
+                aria-label={t('common:buttons.delete')}
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -494,7 +502,7 @@ function CodexPermissions({ permissionMode, onPermissionModeChange }: Omit<Codex
         <p className="text-sm text-muted-foreground">{t('permissions.codex.description')}</p>
 
         <div
-          className={`cursor-pointer rounded-lg border p-4 transition-all ${permissionMode === 'default'
+          className={`cursor-pointer rounded-lg border p-4 transition ${permissionMode === 'default'
             ? 'border-border bg-accent'
             : 'border-border bg-card/50 active:border-border active:bg-accent/50'
             }`}
@@ -518,7 +526,7 @@ function CodexPermissions({ permissionMode, onPermissionModeChange }: Omit<Codex
         </div>
 
         <div
-          className={`cursor-pointer rounded-lg border p-4 transition-all ${permissionMode === 'acceptEdits'
+          className={`cursor-pointer rounded-lg border p-4 transition ${permissionMode === 'acceptEdits'
             ? 'border-green-400 bg-green-50 dark:border-green-600 dark:bg-green-900/20'
             : 'border-border bg-card/50 active:border-border active:bg-accent/50'
             }`}
@@ -542,7 +550,7 @@ function CodexPermissions({ permissionMode, onPermissionModeChange }: Omit<Codex
         </div>
 
         <div
-          className={`cursor-pointer rounded-lg border p-4 transition-all ${permissionMode === 'bypassPermissions'
+          className={`cursor-pointer rounded-lg border p-4 transition ${permissionMode === 'bypassPermissions'
             ? 'border-orange-400 bg-orange-50 dark:border-orange-600 dark:bg-orange-900/20'
             : 'border-border bg-card/50 active:border-border active:bg-accent/50'
             }`}

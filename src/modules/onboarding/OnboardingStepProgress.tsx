@@ -25,7 +25,7 @@ export default function OnboardingStepProgress({ currentStep }: OnboardingStepPr
             <div key={step.titleKey} className="contents">
               <div className="flex flex-1 flex-col items-center">
                 <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-all duration-200 ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition duration-200 ${
                     isCompleted
                       ? 'border-emerald-500 bg-emerald-500 text-white shadow-lg shadow-emerald-500/25'
                       : isActive

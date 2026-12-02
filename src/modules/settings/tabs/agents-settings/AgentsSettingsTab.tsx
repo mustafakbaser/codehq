@@ -75,7 +75,7 @@ export default function AgentsSettingsTab({
   }, [selectedCategory, visibleCategories]);
 
   return (
-    <div className="-mx-4 -mb-4 -mt-2 flex min-h-[300px] min-w-0 flex-col overflow-hidden md:-mx-6 md:-mb-6 md:-mt-2 md:min-h-[500px]">
+    <div className="-mx-4 -mb-4 -mt-4 flex min-h-[300px] min-w-0 flex-col md:-mx-6 md:-mb-6 md:-mt-6 md:min-h-[500px]">
       <AgentSelectorSection
         agents={visibleAgents}
         selectedAgent={selectedAgent}
@@ -83,7 +83,7 @@ export default function AgentsSettingsTab({
         agentContextById={agentContextById}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
         <AgentCategoryTabsSection
           categories={visibleCategories}
           selectedAgent={selectedAgent}

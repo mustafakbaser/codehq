@@ -348,7 +348,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
             </div>
             <div className="mt-1 truncate pl-3.5 text-xs text-muted-foreground">{getDomain(session.url, t)}</div>
           </div>
-          <Badge variant="outline" className="shrink-0 border-border bg-background text-[10px] text-muted-foreground">
+          <Badge variant="outline" className="shrink-0 border-border bg-background text-[11px] text-muted-foreground">
             {getStatusLabel(session.status, t)}
           </Badge>
         </div>
@@ -502,7 +502,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
           <div className="flex items-center gap-2">
             <MonitorPlay className="h-4 w-4 text-primary" />
             <h3 className="text-sm font-semibold text-foreground">{t('browserUse.title')}</h3>
-            <Badge variant="outline" className={cn('text-[10px]', getRuntimeTone(status, isInstalling))}>
+            <Badge variant="outline" className={cn('text-[11px]', getRuntimeTone(status, isInstalling))}>
               {runtimeLabel}
             </Badge>
           </div>
@@ -585,7 +585,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
             <div className="min-h-0 flex-1 overflow-auto bg-muted/20 p-4">
               <div className="mx-auto flex min-h-[500px] max-w-7xl flex-col overflow-hidden rounded-md border border-border bg-background shadow-sm">
                 <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
-                  <Badge variant="outline" className={selectedSession ? cn('text-[10px]', getStatusTone(selectedSession.status)) : 'text-[10px]'}>
+                  <Badge variant="outline" className={selectedSession ? cn('text-[11px]', getStatusTone(selectedSession.status)) : 'text-[11px]'}>
                     {getStatusLabel(selectedSession?.status, t)}
                   </Badge>
                   <div className="min-w-0 flex-1">
@@ -623,7 +623,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
                 <div className="text-sm font-semibold text-foreground">{t('browserUse.sessions')}</div>
                 <div className="mt-0.5 text-xs text-muted-foreground">{t('browserUse.totalCount', { n: sessions.length })}</div>
               </div>
-              <Badge variant="outline" className="text-[10px]">{t('browserUse.activeCount', { n: activeSessions.length })}</Badge>
+              <Badge variant="outline" className="text-[11px]">{t('browserUse.activeCount', { n: activeSessions.length })}</Badge>
             </div>
           </div>
 

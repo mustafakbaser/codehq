@@ -46,7 +46,7 @@ function UpdateResult({ result, latestVersion }: UpdateResultProps) {
   }
 
   const tone = result.failure
-    ? 'text-red-600 dark:text-red-400'
+    ? 'text-red-700 dark:text-red-400'
     : changed
       ? 'text-green-700 dark:text-green-400'
       : 'text-foreground';
@@ -175,7 +175,7 @@ export default function ProviderCliVersion({ agent, installedVersion, textClass,
       )}
       {!updating && updateResult && <UpdateResult result={updateResult} latestVersion={status?.latestVersion ?? null} />}
       {!updating && updateErrorMessage && (
-        <p role="alert" className="mt-3 break-words text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="mt-3 break-words text-sm text-red-700 dark:text-red-400">
           {updateErrorMessage}
         </p>
       )}

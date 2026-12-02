@@ -58,14 +58,14 @@ export default function TaskHelpModal({ isOpen, onClose, onCreatePrd }: TaskHelp
               <FileText className="h-5 w-5 text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('helpGuide.title')}</h2>
-              <p className="text-sm text-gray-600 dark:text-gray-400">{t('helpGuide.subtitle')}</p>
+              <h2 className="text-xl font-semibold text-foreground">{t('helpGuide.title')}</h2>
+              <p className="text-sm text-muted-foreground">{t('helpGuide.subtitle')}</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+            className="rounded-lg p-2 text-gray-400 hover:bg-accent hover:text-foreground"
             title="Close"
           >
             <X className="h-5 w-5" />
@@ -80,8 +80,8 @@ export default function TaskHelpModal({ isOpen, onClose, onCreatePrd }: TaskHelp
                   {step.index}
                 </div>
                 <div>
-                  <h4 className="mb-2 font-medium text-gray-900 dark:text-white">{step.title}</h4>
-                  <p className="text-sm text-gray-700 dark:text-gray-300">{step.description}</p>
+                  <h4 className="mb-2 font-medium text-foreground">{step.title}</h4>
+                  <p className="text-sm text-foreground">{step.description}</p>
 
                   {step.index === 1 && (
                     <button
@@ -101,8 +101,8 @@ export default function TaskHelpModal({ isOpen, onClose, onCreatePrd }: TaskHelp
           ))}
 
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-800/50">
-            <h4 className="mb-2 font-medium text-gray-900 dark:text-white">{t('helpGuide.proTips.title')}</h4>
-            <ul className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+            <h4 className="mb-2 font-medium text-foreground">{t('helpGuide.proTips.title')}</h4>
+            <ul className="space-y-2 text-sm text-muted-foreground">
               <li>{t('helpGuide.proTips.search')}</li>
               <li>{t('helpGuide.proTips.views')}</li>
               <li>{t('helpGuide.proTips.filters')}</li>

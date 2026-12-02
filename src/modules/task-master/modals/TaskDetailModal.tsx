@@ -48,10 +48,10 @@ function getStatusIcon(status?: string) {
 }
 
 function getPriorityBadgeClass(priority?: string): string {
-  if (priority === 'high') return 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950';
+  if (priority === 'high') return 'text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950';
   if (priority === 'medium') return 'text-yellow-600 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950';
   if (priority === 'low') return 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950';
-  return 'text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-800';
+  return 'text-muted-foreground bg-muted';
 }
 
 /** Rendered by TaskMasterPanel and NextTaskBanner to show and edit one task's full details and subtasks. */
@@ -150,7 +150,7 @@ export default function TaskDetailModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 md:p-4">
       <div
         className={cn(
-          'w-full md:max-w-4xl h-full md:h-[90vh] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 md:rounded-lg shadow-xl flex flex-col',
+          'w-full md:max-w-4xl h-full md:h-[90vh] bg-background border border-border md:rounded-lg shadow-xl flex flex-col',
           className,
         )}
       >
@@ -175,7 +175,7 @@ export default function TaskDetailModal({
                   className="w-full border-b-2 border-blue-500 bg-transparent text-lg font-semibold text-gray-900 focus:outline-none dark:text-white"
                 />
               ) : (
-                <h1 className="line-clamp-2 text-lg font-semibold text-gray-900 dark:text-white md:text-xl">{task.title}</h1>
+                <h1 className="line-clamp-2 text-lg font-semibold text-foreground md:text-xl">{task.title}</h1>
               )}
             </div>
           </div>
@@ -197,7 +197,7 @@ export default function TaskDetailModal({
                     setIsEditMode(false);
                   }}
                   disabled={isSaving}
-                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="rounded-md p-2 text-gray-500 hover:bg-accent"
                   title="Cancel editing"
                 >
                   <X className="h-5 w-5" />
@@ -206,13 +206,13 @@ export default function TaskDetailModal({
             ) : (
               <button
                 onClick={() => setIsEditMode(true)}
-                className="rounded-md p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+                className="rounded-md p-2 text-gray-500 hover:bg-accent"
                 title="Edit task"
               >
                 <Edit className="h-5 w-5" />
               </button>
             )}
-            <button onClick={onClose} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" title="Close">
+            <button onClick={onClose} className="rounded-md p-2 text-gray-500 hover:bg-accent" title="Close">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -221,7 +221,7 @@ export default function TaskDetailModal({
         <div className="flex-1 space-y-6 overflow-y-auto p-4 md:p-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
+              <label className="text-sm font-medium text-foreground">Status</label>
               <select
                 value={task.status ?? 'pending'}
                 onChange={(event) => {
@@ -238,14 +238,14 @@ export default function TaskDetailModal({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Priority</label>
+              <label className="text-sm font-medium text-foreground">Priority</label>
               <div className={cn('px-3 py-2 rounded-md text-sm font-medium capitalize', getPriorityBadgeClass(task.priority))}>
                 {task.priority ?? 'Not set'}
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Dependencies</label>
+              <label className="text-sm font-medium text-foreground">Dependencies</label>
               {Array.isArray(task.dependencies) && task.dependencies.length > 0 ? (
                 <div className="flex flex-wrap gap-1">
                   {task.dependencies.map((dependency) => (
@@ -260,13 +260,13 @@ export default function TaskDetailModal({
                   ))}
                 </div>
               ) : (
-                <span className="text-sm text-gray-500 dark:text-gray-400">No dependencies</span>
+                <span className="text-sm text-muted-foreground">No dependencies</span>
               )}
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
+            <label className="text-sm font-medium text-foreground">Description</label>
             {isEditMode ? (
               <textarea
                 rows={4}
@@ -275,39 +275,39 @@ export default function TaskDetailModal({
                 className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-800"
               />
             ) : (
-              <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{task.description || 'No description provided'}</p>
+              <p className="whitespace-pre-wrap text-foreground">{task.description || 'No description provided'}</p>
             )}
           </div>
 
           {task.details && (
-            <div className="rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="rounded-lg border border-border">
               <button
                 onClick={() => setShowDetails((current) => !current)}
                 className="flex w-full items-center justify-between p-4 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
               >
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Implementation Details</span>
+                <span className="text-sm font-medium text-foreground">Implementation Details</span>
                 {showDetails ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {showDetails && (
                 <div className="border-t border-gray-200 p-4 dark:border-gray-700">
-                  <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{task.details}</p>
+                  <p className="whitespace-pre-wrap text-foreground">{task.details}</p>
                 </div>
               )}
             </div>
           )}
 
           {task.testStrategy && (
-            <div className="rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="rounded-lg border border-border">
               <button
                 onClick={() => setShowTestStrategy((current) => !current)}
                 className="flex w-full items-center justify-between p-4 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
               >
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Test Strategy</span>
+                <span className="text-sm font-medium text-foreground">Test Strategy</span>
                 {showTestStrategy ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {showTestStrategy && (
                 <div className="border-t border-gray-200 bg-blue-50 p-4 dark:border-gray-700 dark:bg-blue-950/30">
-                  <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{task.testStrategy}</p>
+                  <p className="whitespace-pre-wrap text-foreground">{task.testStrategy}</p>
                 </div>
               )}
             </div>

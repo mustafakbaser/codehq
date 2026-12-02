@@ -41,14 +41,14 @@ export default function TaskMasterSetupModal({ isOpen, project, onClose, onAfter
               <Terminal className="h-4 w-4 text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('setupModal.title')}</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{t('setupModal.subtitle', { projectName: project.displayName })}</p>
+              <h2 className="text-lg font-semibold text-foreground">{t('setupModal.title')}</h2>
+              <p className="text-sm text-muted-foreground">{t('setupModal.subtitle', { projectName: project.displayName })}</p>
             </div>
           </div>
 
           <button
             onClick={closeModal}
-            className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+            className="grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
             title="Close"
           >
             <Plus className="h-5 w-5 rotate-45" />
@@ -74,7 +74,7 @@ export default function TaskMasterSetupModal({ isOpen, project, onClose, onAfter
 
         <div className="border-t border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-800/50">
           <div className="flex items-center justify-between">
-            <div className="text-sm text-gray-600 dark:text-gray-400">
+            <div className="text-sm text-muted-foreground">
               {isTaskMasterComplete ? (
                 <span className="flex items-center gap-2 text-green-600 dark:text-green-400">
                   <span className="h-2 w-2 rounded-full bg-green-500" />
@@ -91,7 +91,7 @@ export default function TaskMasterSetupModal({ isOpen, project, onClose, onAfter
                 'px-4 py-2 text-sm font-medium rounded-md transition-colors',
                 isTaskMasterComplete
                   ? 'bg-green-600 hover:bg-green-700 text-white'
-                  : 'text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600',
+                  : 'text-foreground bg-white dark:bg-gray-700 border border-input hover:bg-gray-50 dark:hover:bg-gray-600',
               )}
             >
               {isTaskMasterComplete ? t('setupModal.closeContinueButton') : t('setupModal.closeButton')}

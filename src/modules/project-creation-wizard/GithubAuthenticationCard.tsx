@@ -22,7 +22,7 @@ const getModeClassName = (mode: TokenMode, selectedMode: TokenMode) =>
       ? mode === 'none'
         ? 'bg-green-500 text-white'
         : 'bg-blue-500 text-white'
-      : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+      : 'bg-muted text-foreground'
   }`;
 
 /** Rendered by StepConfiguration to choose the GitHub token used when cloning a repository. */
@@ -42,12 +42,12 @@ export default function GithubAuthenticationCard({
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50">
       <div className="mb-4 flex items-start gap-3">
-        <Key className="mt-0.5 h-5 w-5 flex-shrink-0 text-gray-600 dark:text-gray-400" />
+        <Key className="mt-0.5 h-5 w-5 flex-shrink-0 text-muted-foreground" />
         <div className="flex-1">
-          <h5 className="mb-1 font-medium text-gray-900 dark:text-white">
+          <h5 className="mb-1 font-medium text-foreground">
             {t('projectWizard.step2.githubAuth')}
           </h5>
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+          <p className="text-sm text-muted-foreground">
             {t('projectWizard.step2.githubAuthHelp')}
           </p>
         </div>
@@ -61,7 +61,7 @@ export default function GithubAuthenticationCard({
       )}
 
       {!loadingTokens && tokenLoadError && (
-        <p className="mb-3 text-sm text-red-600 dark:text-red-400">{tokenLoadError}</p>
+        <p className="mb-3 text-sm text-red-700 dark:text-red-400">{tokenLoadError}</p>
       )}
 
       {!loadingTokens && availableTokens.length > 0 && (
@@ -93,7 +93,7 @@ export default function GithubAuthenticationCard({
 
           {tokenMode === 'stored' ? (
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              <label className="mb-2 block text-sm font-medium text-foreground">
                 {t('projectWizard.step2.selectToken')}
               </label>
               <select
@@ -111,7 +111,7 @@ export default function GithubAuthenticationCard({
             </div>
           ) : tokenMode === 'new' ? (
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              <label className="mb-2 block text-sm font-medium text-foreground">
                 {t('projectWizard.step2.newToken')}
               </label>
               <Input
@@ -121,7 +121,7 @@ export default function GithubAuthenticationCard({
                 placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                 className="w-full"
               />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {t('projectWizard.step2.tokenHelp')}
               </p>
             </div>
@@ -138,7 +138,7 @@ export default function GithubAuthenticationCard({
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            <label className="mb-2 block text-sm font-medium text-foreground">
               {t('projectWizard.step2.optionalTokenPublic')}
             </label>
             <Input
@@ -152,7 +152,7 @@ export default function GithubAuthenticationCard({
               placeholder={t('projectWizard.step2.tokenPublicPlaceholder')}
               className="w-full"
             />
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-xs text-muted-foreground">
               {t('projectWizard.step2.noTokensHelp')}
             </p>
           </div>
