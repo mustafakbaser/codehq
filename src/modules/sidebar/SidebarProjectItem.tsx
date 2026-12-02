@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef } from 'react';
-import { Check, ChevronDown, ChevronRight, Edit3, MoreHorizontal, Star, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Edit3, MoreHorizontal, ShieldCheck, Star, Trash2, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { ActionMenu, Button } from '@/shared/ui';
@@ -37,6 +37,7 @@ type SidebarProjectItemProps = {
   onStartEditingProject: (project: Project) => void;
   onCancelEditingProject: () => void;
   onSaveProjectName: (projectId: string, nextName: string) => void;
+  onShowProjectTrust: (project: Project) => void;
   onDeleteProject: (project: Project) => void;
   onSessionSelect: (session: SessionWithProvider, projectName: string) => void;
   onArchiveSession: (sessionId: string) => void;
@@ -90,6 +91,7 @@ function SidebarProjectItem({
   onStartEditingProject,
   onCancelEditingProject,
   onSaveProjectName,
+  onShowProjectTrust,
   onDeleteProject,
   onSessionSelect,
   onArchiveSession,
@@ -310,6 +312,7 @@ function SidebarProjectItem({
                         menuClassName="w-[260px] rounded-xl p-1.5"
                         items={[
                           { key: 'rename', label: t('projects.renameProject'), icon: Edit3, onSelect: () => onStartEditingProject(project) },
+                          { key: 'trust', label: t('common:projectTrust.menu'), icon: ShieldCheck, onSelect: () => onShowProjectTrust(project) },
                           { key: 'delete', label: t('projects.deleteProject'), icon: Trash2, isDanger: true, showDividerBefore: true, onSelect: () => onDeleteProject(project) },
                         ]}
                       />
@@ -446,6 +449,16 @@ function SidebarProjectItem({
                   title={t('tooltips.renameProject')}
                 >
                   <Edit3 className="h-3 w-3" />
+                </div>
+                <div
+                  className="touch:opacity-100 flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 transition duration-200 hover:bg-accent group-hover:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onShowProjectTrust(project);
+                  }}
+                  title={t('common:projectTrust.menu')}
+                >
+                  <ShieldCheck className="h-3 w-3" />
                 </div>
                 <div
                   className="touch:opacity-100 flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 transition duration-200 hover:bg-red-50 group-hover:opacity-100 dark:hover:bg-red-900/20"

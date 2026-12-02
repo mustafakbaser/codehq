@@ -398,5 +398,35 @@
     "taskRowNotLoaded": "Iniciado anteriormente nesta conversa; clique para carregar",
     "taskOfAgent": "Iniciado por um dos agentes desta sessão"
   },
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "projectTrust": {
+    "title": "Confiar nas configurações do Claude deste projeto?",
+    "description": "Elas podem executar comandos por conta própria neste computador, iniciar servidores MCP, aprovar ferramentas e mudar o destino das requisições. Confie nelas somente se souber quem as escreveu. Sem isso, o Claude trabalha aqui apenas com as suas configurações. Vale para as execuções do Claude iniciadas a partir de agora e para mudanças futuras nesses arquivos.",
+    "state": {
+      "undecided": "Ainda não decidido. As configurações estão desativadas.",
+      "trusted": "Confiável. O Claude carrega as configurações.",
+      "restricted": "Não confiável. As configurações estão desativadas."
+    },
+    "contents": "Conteúdo do projeto",
+    "empty": "Esta pasta não tem configurações do Claude no momento.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Configuração de comando",
+      "mcp": "Servidor MCP",
+      "env": "Variável de ambiente",
+      "permission": "Permitido sem perguntar"
+    },
+    "files": "Arquivos que o Claude carregaria",
+    "incomplete": "A pasta contém mais do que o listado aqui ou algo que não pôde ser lido.",
+    "errors": {
+      "load": "Não foi possível ler as configurações do projeto. Elas continuam desativadas.",
+      "save": "Não foi possível salvar a decisão. Tente novamente."
+    },
+    "continueWithout": "Continuar sem elas",
+    "trust": "Confiar neste projeto",
+    "stopTrusting": "Deixar de confiar",
+    "notice": "O Claude está sendo executado sem as configurações deste projeto.",
+    "review": "Revisar",
+    "menu": "Confiança do projeto"
+  }
 }

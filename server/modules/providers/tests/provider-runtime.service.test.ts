@@ -136,3 +136,30 @@ test('routes permission decisions through provider-owned runtime capabilities', 
     { requestId: 'request-1', sessionId: 'session-1' },
   ]);
 });
+
+test('the runtime context answers project trust from its own lookup and fails closed', async () => {
+  const asked: string[] = [];
+  const answers: boolean[] = [];
+  const provider = createProvider('claude', createRuntime({
+    async run(_command, _options, _writer, context) {
+      answers.push(await context.isProjectSettingsTrusted('/workspace/trusted'));
+      answers.push(await context.isProjectSettingsTrusted('/workspace/broken'));
+      answers.push(await context.isProjectSettingsTrusted(undefined));
+      return undefined;
+    },
+  }));
+  const service = createProviderRuntimeService({
+    resolveProvider: () => provider,
+    isProjectSettingsTrusted: (projectPath) => {
+      asked.push(projectPath);
+      if (projectPath.endsWith('broken')) {
+        throw new Error('database is locked');
+      }
+      return true;
+    },
+  });
+
+  await service.run('claude', 'hi', {}, { send: () => undefined, userId: null });
+  assert.deepEqual(answers, [true, false, false]);
+  assert.deepEqual(asked, ['/workspace/trusted', '/workspace/broken']);
+});

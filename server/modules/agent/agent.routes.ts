@@ -48,7 +48,10 @@ type AgentRouterDependencies = {
   users: { getFirstUser(): unknown };
   apiKeys: { validateApiKey(apiKey: string): unknown };
   githubTokens: { getActiveGithubToken(userId: number): string | null };
-  projects: { createProjectPath(projectPath: string, customName: string | null): unknown };
+  projects: {
+    createProjectPath(projectPath: string, customName: string | null): unknown;
+    resetSettingsTrust(projectPath: string): void;
+  };
   models: typeof import('../providers/index.js').providerModelsService;
   /** The session gateway: an API run gets an app session row like a chat send, so the UI can list, open and subscribe to it. */
   sessions: {
@@ -951,6 +954,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
       // request that resolved to another directory is not that session.
       if (sessionRow && sessionRow.project_path && normalizeProjectPath(sessionRow.project_path) !== finalProjectPath) {
         throw new Error(`Session "${sessionRow.session_id}" belongs to project ${sessionRow.project_path}, not ${finalProjectPath}`);
+      }
+
+      // What was just cloned is new content, whatever was at this path before.
+      if (clonedProjectCreated) {
+        projectsDb.resetSettingsTrust(finalProjectPath);
       }
 
       // Register project path in DB (or reuse existing active registration)

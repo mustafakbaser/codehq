@@ -350,5 +350,35 @@
     "closeLoginModal": "Tutup modal login",
     "pluginLoadFailed": "Plugin gagal dimuat: {{error}}"
   },
-  "cancel": "Batal"
+  "cancel": "Batal",
+  "projectTrust": {
+    "title": "Percayai pengaturan Claude milik proyek ini?",
+    "description": "Pengaturan ini dapat menjalankan perintah sendiri di komputer ini, memulai server MCP, menyetujui alat, dan mengubah tujuan permintaan. Percayai hanya jika Anda tahu siapa yang menulisnya. Tanpa itu, Claude bekerja di sini hanya dengan pengaturan Anda. Berlaku untuk proses Claude yang dimulai sejak sekarang dan untuk perubahan berkas ini di kemudian hari.",
+    "state": {
+      "undecided": "Belum diputuskan. Pengaturan nonaktif.",
+      "trusted": "Dipercaya. Claude memuat pengaturan.",
+      "restricted": "Tidak dipercaya. Pengaturan nonaktif."
+    },
+    "contents": "Isi proyek",
+    "empty": "Folder ini belum memiliki pengaturan Claude saat ini.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Pengaturan perintah",
+      "mcp": "Server MCP",
+      "env": "Variabel lingkungan",
+      "permission": "Diizinkan tanpa bertanya"
+    },
+    "files": "Berkas yang akan dimuat Claude",
+    "incomplete": "Folder ini berisi lebih dari yang tercantum, atau sesuatu yang tidak dapat dibaca.",
+    "errors": {
+      "load": "Pengaturan proyek tidak dapat dibaca. Tetap nonaktif.",
+      "save": "Keputusan tidak dapat disimpan. Coba lagi."
+    },
+    "continueWithout": "Lanjutkan tanpa pengaturan",
+    "trust": "Percayai proyek ini",
+    "stopTrusting": "Berhenti memercayai",
+    "notice": "Claude berjalan tanpa pengaturan milik proyek ini.",
+    "review": "Tinjau",
+    "menu": "Kepercayaan proyek"
+  }
 }

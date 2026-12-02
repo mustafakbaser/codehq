@@ -44,6 +44,7 @@ async function withCanUseTool(
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: () => [],
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
     createQuery: ({ options: sdkOptions }) => {
       started(sdkOptions);
       const stream = (async function* () {
@@ -179,4 +180,24 @@ test('a text-only run has no tools, loads nothing from the project and never pro
     assert.equal(await decide('AskUserQuestion', {}), 'deny');
   });
   assert.equal(mapCliOptionsToSDK({ textOnly: true, providerSessionId: 'native' }).resume, undefined);
+});
+
+test("a project's own settings and MCP servers load only when it is trusted", () => {
+  const trusted = mapCliOptionsToSDK({ cwd: '/workspace/app', projectSettingsTrusted: true });
+  assert.deepEqual(trusted.settingSources, ['project', 'user', 'local']);
+  assert.equal(trusted.strictMcpConfig, undefined);
+
+  for (const projectSettingsTrusted of [false, undefined, 'true', 1]) {
+    const untrusted = mapCliOptionsToSDK({ cwd: '/workspace/app', projectSettingsTrusted });
+    assert.deepEqual(untrusted.settingSources, ['user']);
+    assert.equal(untrusted.strictMcpConfig, true);
+  }
+});
+
+test("a run asks about its own folder and ignores the client's claim", async () => {
+  // The harness context trusts nothing, whatever the options say.
+  await withCanUseTool({ projectSettingsTrusted: true }, async ({ sdkOptions }) => {
+    assert.deepEqual(sdkOptions.settingSources, ['user']);
+    assert.equal(sdkOptions.strictMcpConfig, true);
+  });
 });

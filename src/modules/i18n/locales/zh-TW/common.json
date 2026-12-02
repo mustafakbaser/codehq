@@ -268,5 +268,35 @@
       "closeSidebar": "關閉側邊欄",
       "resizeSidebar": "調整側邊欄寬度"
     }
+  },
+  "projectTrust": {
+    "title": "信任此專案自帶的 Claude 設定嗎？",
+    "description": "這些設定可以在這台電腦上自行執行命令、啟動 MCP 伺服器、核准工具並變更請求的去向。僅在您知道是誰撰寫時才信任。若不信任，Claude 在此只使用您自己的設定。此決定適用於從現在起啟動的 Claude 執行，以及這些檔案日後的變更。",
+    "state": {
+      "undecided": "尚未決定。設定已關閉。",
+      "trusted": "已信任。Claude 會載入這些設定。",
+      "restricted": "未信任。設定已關閉。"
+    },
+    "contents": "專案內容",
+    "empty": "此資料夾目前沒有 Claude 設定。",
+    "effects": {
+      "hook": "掛鉤",
+      "helper": "命令設定",
+      "mcp": "MCP 伺服器",
+      "env": "環境變數",
+      "permission": "無需詢問即允許"
+    },
+    "files": "Claude 將載入的檔案",
+    "incomplete": "此資料夾中還有未列出的內容，或有無法讀取的內容。",
+    "errors": {
+      "load": "無法讀取專案設定。設定保持關閉。",
+      "save": "無法儲存決定。請重試。"
+    },
+    "continueWithout": "不使用並繼續",
+    "trust": "信任此專案",
+    "stopTrusting": "停止信任",
+    "notice": "Claude 執行時未使用此專案自帶的設定。",
+    "review": "檢視",
+    "menu": "專案信任"
   }
 }

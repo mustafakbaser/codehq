@@ -836,6 +836,11 @@ export type ProviderRuntimeContext = {
   normalizeMessage(raw: unknown, sessionId: string | null): NormalizedMessage[];
   isProviderInstalled(): Promise<boolean>;
   /**
+   * Whether the folder a run starts in is a project whose own settings (hooks,
+   * MCP servers) the person trusted. Anything uncertain answers false.
+   */
+  isProjectSettingsTrusted(projectPath: string | undefined): Promise<boolean>;
+  /**
    * Builds the SDK query for a run. Production leaves this unset and the
    * runtime uses the SDK's own; tests supply a scripted stream so the hold
    * and background-work paths can be driven without a CLI process.
@@ -1206,7 +1211,17 @@ export type ProjectRepositoryRow = {
   custom_project_name: string | null;
   isStarred: number;
   isArchived: number;
+  settings_trust: ProjectSettingsTrust;
 };
+
+/**
+ * The person's answer to "may this project's own Claude settings be loaded?".
+ *
+ * Those settings can run commands (hooks, MCP servers), so only `trusted` loads
+ * them. `undecided` (never asked) and `restricted` (refused) both run without;
+ * they differ only in whether the UI still asks.
+ */
+export type ProjectSettingsTrust = 'undecided' | 'trusted' | 'restricted';
 
 /**
  * Result category returned by `projectsDb.createProjectPath`.
@@ -1493,6 +1508,7 @@ export type WorktreeProjectGateway = {
     project: { projectId: string };
   }>;
   restoreProject(projectId: string): void | Promise<void>;
+  trustProjectSettings(projectId: string): void;
   archiveProject(projectId: string): void | Promise<void>;
 };
 

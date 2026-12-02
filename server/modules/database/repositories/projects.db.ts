@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { getConnection } from '@/modules/database/connection.js';
-import type { CreateProjectPathResult, ProjectRepositoryRow } from '@/shared/types.js';
+import type { CreateProjectPathResult, ProjectRepositoryRow, ProjectSettingsTrust } from '@/shared/types.js';
 import { normalizeProjectPath } from '@/shared/utils.js';
 
 function normalizeProjectDisplayName(projectPath: string, customProjectName: string | null): string {
@@ -16,6 +16,11 @@ function normalizeProjectDisplayName(projectPath: string, customProjectName: str
 }
 
 export const projectsDb = {
+    /**
+     * Registers a project path. A new project starts undecided, and so does an
+     * archived one that is added again: the folder may hold something else by now.
+     * (Restoring an archived project keeps its decision.)
+     */
     createProjectPath(projectPath: string, customProjectName: string | null = null): CreateProjectPathResult {
         const db = getConnection();
         const normalizedProjectPath = normalizeProjectPath(projectPath);
@@ -25,9 +30,10 @@ export const projectsDb = {
         INSERT INTO projects (project_id, project_path, custom_project_name, isArchived)
             VALUES (?, ?, ?, 0)
             ON CONFLICT(project_path) DO UPDATE SET
-            isArchived = 0
+            isArchived = 0,
+            settings_trust = 'undecided'
             WHERE projects.isArchived = 1
-            RETURNING project_id, project_path, custom_project_name, isStarred, isArchived
+            RETURNING project_id, project_path, custom_project_name, isStarred, isArchived, settings_trust
         `).get(attemptedId, normalizedProjectPath, normalizedProjectName) as ProjectRepositoryRow | undefined;
 
         if (row) {
@@ -48,7 +54,7 @@ export const projectsDb = {
         const db = getConnection();
         const normalizedProjectPath = normalizeProjectPath(projectPath);
         const row = db.prepare(`
-            SELECT project_id, project_path, custom_project_name, isStarred, isArchived
+            SELECT project_id, project_path, custom_project_name, isStarred, isArchived, settings_trust
             FROM projects
             WHERE project_path = ?
         `).get(normalizedProjectPath) as ProjectRepositoryRow | undefined;
@@ -59,7 +65,7 @@ export const projectsDb = {
     getProjectById(projectId: string): ProjectRepositoryRow | null {
         const db = getConnection();
         const row = db.prepare(`
-            SELECT project_id, project_path, custom_project_name, isStarred, isArchived
+            SELECT project_id, project_path, custom_project_name, isStarred, isArchived, settings_trust
             FROM projects
             WHERE project_id = ?
         `).get(projectId) as ProjectRepositoryRow | undefined;
@@ -89,7 +95,7 @@ export const projectsDb = {
     getProjectPaths(): ProjectRepositoryRow[] {
         const db = getConnection();
         return db.prepare(`
-            SELECT project_id, project_path, custom_project_name, isStarred, isArchived
+            SELECT project_id, project_path, custom_project_name, isStarred, isArchived, settings_trust
             FROM projects
             WHERE isArchived = 0
         `).all() as ProjectRepositoryRow[];
@@ -102,7 +108,7 @@ export const projectsDb = {
     getArchivedProjectPaths(): ProjectRepositoryRow[] {
         const db = getConnection();
         return db.prepare(`
-            SELECT project_id, project_path, custom_project_name, isStarred, isArchived
+            SELECT project_id, project_path, custom_project_name, isStarred, isArchived, settings_trust
             FROM projects
             WHERE isArchived = 1
         `).all() as ProjectRepositoryRow[];
@@ -175,6 +181,34 @@ export const projectsDb = {
             SET isArchived = ?
             WHERE project_id = ?
         `).run(isArchived ? 1 : 0, projectId);
+    },
+
+    /**
+     * Whether the folder's own Claude settings may be loaded. Only a registered
+     * project with exactly this path can be trusted; a parent's answer is not
+     * inherited, since a folder inside a trusted one may be someone else's clone.
+     */
+    isProjectSettingsTrusted(projectPath: string): boolean {
+        return projectsDb.getProjectPath(projectPath)?.settings_trust === 'trusted';
+    },
+
+    updateSettingsTrustById(projectId: string, trust: ProjectSettingsTrust): void {
+        const db = getConnection();
+        db.prepare(`
+            UPDATE projects
+            SET settings_trust = ?
+            WHERE project_id = ?
+        `).run(trust, projectId);
+    },
+
+    /** Forgets the decision for a path whose content was just replaced, e.g. by a clone. */
+    resetSettingsTrust(projectPath: string): void {
+        const db = getConnection();
+        db.prepare(`
+            UPDATE projects
+            SET settings_trust = 'undecided'
+            WHERE project_path = ?
+        `).run(normalizeProjectPath(projectPath));
     },
 
     deleteProjectPath(projectPath: string): void {

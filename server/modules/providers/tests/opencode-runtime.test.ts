@@ -157,6 +157,7 @@ async function runTurn(options: TurnOptions) {
     getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
     normalizeMessage: options.normalizeMessage ?? ((raw, sessionId) => sessionsProvider.normalizeMessage(raw, sessionId)),
     isProviderInstalled: async () => options.installed ?? true,
+    isProjectSettingsTrusted: async () => false,
   };
 
   const appSessionId = options.appSessionId ?? 'app-session';

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon } from 'lucide-react';
 
 import { useTasksSettings } from '@/modules/task-master';
+import { ProjectTrustNotice } from '@/modules/project-trust';
 import { usePaletteOpsRegister } from '@/modules/command-palette';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import PermissionContext from '@/modules/chat/context/PermissionContext';
@@ -589,6 +590,8 @@ function ChatInterface({
               </button>
             </div>
           )}
+
+          <ProjectTrustNotice project={selectedProject} provider={provider} isActive={isActive} />
 
           <ChatComposer
           pendingPermissionRequests={pendingPermissionRequests}

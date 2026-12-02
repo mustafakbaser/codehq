@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { GITHUB_REPO_NAME, GITHUB_REPO_OWNER } from '@/shared/constants';
@@ -6,6 +6,7 @@ import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
 import { useVersionCheck } from '@/shared/hooks/useVersionCheck';
 import { useUiPreferences, useSetUiPreference } from '@/shared/context/UiPreferencesContext';
 import { useSidebarController } from '@/modules/sidebar/hooks/useSidebarController';
+import { ProjectTrustDialog } from '@/modules/project-trust';
 import { useTaskMaster, useTasksSettings } from '@/modules/task-master';
 import { usePaletteOps } from '@/modules/command-palette';
 import { useBackgroundSessionIdSet, useBusySessionIdSet } from '@/shared/context/SessionProtectionContext';
@@ -196,6 +197,10 @@ function Sidebar({
     [updateSessionSummary],
   );
 
+  // The project whose trust dialog is open from its row, null while closed.
+  const [trustProject, setTrustProject] = useState<Project | null>(null);
+  const closeTrustDialog = useCallback(() => setTrustProject(null), []);
+
   const projectListProps: SidebarProjectListProps = {
     projects,
     filteredProjects,
@@ -223,6 +228,7 @@ function Sidebar({
     onStartEditingProject: startEditingProject,
     onCancelEditingProject: cancelRename,
     onSaveProjectName: handleSaveProjectName,
+    onShowProjectTrust: setTrustProject,
     onDeleteProject: requestProjectDelete,
     onSessionSelect: handleSessionClick,
     onArchiveSession: archiveSession,
@@ -264,6 +270,8 @@ function Sidebar({
         installMode={installMode}
         t={t}
       />
+
+      <ProjectTrustDialog project={trustProject} onClose={closeTrustDialog} />
 
       {isSidebarCollapsed ? (
         <SidebarCollapsed

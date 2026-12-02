@@ -39,7 +39,7 @@ export async function openWorktreeAsProject(
     runGit: GitCommandRunner;
     projects: Pick<
       WorktreeProjectGateway,
-      'getProjectByPath' | 'createProject' | 'restoreProject'
+      'getProjectByPath' | 'createProject' | 'restoreProject' | 'trustProjectSettings'
     >;
   },
 ): Promise<WorktreeProjectView> {
@@ -53,12 +53,25 @@ export async function openWorktreeAsProject(
   // parent repository in the sidebar.
   const displayName = entry.branch ? `${repoName} · ${entry.branch}` : repoName;
 
+  // A worktree is another checkout of a repository the person already decided
+  // about, so it takes over the trust of the project it is opened from. An
+  // answer given for the worktree itself always stays.
+  const inheritTrust = (row: ProjectRepositoryRow): void => {
+    if (
+      row.settings_trust === 'undecided'
+      && projects.getProjectByPath(normalizeProjectPath(input.projectPath))?.settings_trust === 'trusted'
+    ) {
+      projects.trustProjectSettings(row.project_id);
+    }
+  };
+
   const existingRow = projects.getProjectByPath(normalizedWorktreePath);
   if (existingRow) {
     if (existingRow.isArchived) {
       await projects.restoreProject(existingRow.project_id);
     }
     const refreshedRow = projects.getProjectByPath(normalizedWorktreePath) ?? existingRow;
+    inheritTrust(refreshedRow);
     return mapRowToProjectView(refreshedRow);
   }
 
@@ -81,5 +94,6 @@ export async function openWorktreeAsProject(
     });
   }
 
+  inheritTrust(row);
   return mapRowToProjectView(row);
 }

@@ -95,6 +95,7 @@ async function withRun(
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
     createQuery,
   };
 
@@ -269,6 +270,7 @@ test('a new turn stops the tasks the held process still has going before letting
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
   };
 
   try {
@@ -320,6 +322,7 @@ test('a held process is still let go when stopping its tasks throws', async () =
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
   };
   const throwingStop: NonNullable<ProviderRuntimeContext['createQuery']> = (options) =>
     Object.assign(first.createQuery(options), {

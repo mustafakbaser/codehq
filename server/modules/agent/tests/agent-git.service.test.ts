@@ -58,7 +58,7 @@ async function withProject(run: (project: Run) => Promise<void>): Promise<void> 
     users: { getFirstUser: () => ({ id: 1 }) },
     apiKeys: { validateApiKey: () => undefined },
     githubTokens: { getActiveGithubToken: () => 'token' },
-    projects: { createProjectPath: () => ({ outcome: 'created' }) },
+    projects: { createProjectPath: () => ({ outcome: 'created' }), resetSettingsTrust: () => undefined },
     models: { getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'm' }) } as unknown as AgentDependencies['models'],
     sessions: {
       getSessionById: () => null,

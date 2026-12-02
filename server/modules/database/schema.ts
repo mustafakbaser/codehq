@@ -92,7 +92,11 @@ CREATE TABLE IF NOT EXISTS projects (
     project_path TEXT NOT NULL UNIQUE,
     custom_project_name TEXT DEFAULT NULL,
     isStarred BOOLEAN DEFAULT 0,
-    isArchived BOOLEAN DEFAULT 0
+    isArchived BOOLEAN DEFAULT 0,
+    -- Whether the project's own Claude settings (hooks, MCP servers, CLAUDE.md)
+    -- may be loaded. Only 'trusted' loads them.
+    settings_trust TEXT NOT NULL DEFAULT 'undecided'
+        CHECK (settings_trust IN ('undecided', 'trusted', 'restricted'))
 );
 `;
 

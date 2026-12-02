@@ -308,6 +308,7 @@ test('claudeRuntime.askSideQuestion forks with the live tasks of that app sessio
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
   };
   const writer = { send: () => {}, userId: null };
 

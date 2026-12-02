@@ -446,5 +446,35 @@
     "taskRowNotLoaded": "Se lanzó antes en esta conversación; haz clic para cargarla",
     "taskOfAgent": "Lanzada por uno de los agentes de esta sesión"
   },
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "projectTrust": {
+    "title": "¿Confiar en los ajustes de Claude de este proyecto?",
+    "description": "Pueden ejecutar comandos por su cuenta en este equipo, iniciar servidores MCP, aprobar herramientas y cambiar a dónde van las solicitudes. Confía en ellos solo si sabes quién los escribió. Sin esa confianza, Claude trabaja aquí solo con tus ajustes. Se aplica a las ejecuciones de Claude que empiecen a partir de ahora y a los cambios posteriores de estos archivos.",
+    "state": {
+      "undecided": "Aún sin decidir. Los ajustes están desactivados.",
+      "trusted": "De confianza. Claude carga los ajustes.",
+      "restricted": "Sin confianza. Los ajustes están desactivados."
+    },
+    "contents": "Contenido del proyecto",
+    "empty": "Esta carpeta no tiene ajustes de Claude ahora mismo.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Ajuste de comando",
+      "mcp": "Servidor MCP",
+      "env": "Variable de entorno",
+      "permission": "Permitido sin preguntar"
+    },
+    "files": "Archivos que Claude cargaría",
+    "incomplete": "La carpeta contiene más de lo que se muestra o algo que no se pudo leer.",
+    "errors": {
+      "load": "No se pudieron leer los ajustes del proyecto. Siguen desactivados.",
+      "save": "No se pudo guardar la decisión. Inténtalo de nuevo."
+    },
+    "continueWithout": "Continuar sin ellos",
+    "trust": "Confiar en este proyecto",
+    "stopTrusting": "Dejar de confiar",
+    "notice": "Claude se ejecuta sin los ajustes de este proyecto.",
+    "review": "Revisar",
+    "menu": "Confianza del proyecto"
+  }
 }

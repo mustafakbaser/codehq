@@ -140,6 +140,27 @@ export type Project = {
   [key: string]: unknown;
 };
 
+/** The person's answer to "may this project's own Claude settings be loaded?"; only `trusted` loads them. */
+export type ProjectTrust = 'undecided' | 'trusted' | 'restricted';
+
+/** One thing a project's settings would do by themselves once loaded, listed by the trust dialog. */
+type ProjectSettingsEffect = {
+  kind: 'hook' | 'helper' | 'mcp' | 'env' | 'permission';
+  file: string;
+  name: string;
+  detail: string;
+};
+
+/** A project's trust decision and what its settings hold, as `GET /api/projects/:id/trust` answers. */
+export type ProjectTrustView = {
+  projectId: string;
+  trust: ProjectTrust;
+  files: string[];
+  effects: ProjectSettingsEffect[];
+  /** True when the folder holds more than the lists show. */
+  isIncomplete: boolean;
+};
+
 /** Progress payload streamed while the backend enumerates projects, used to drive the sidebar loading bar. */
 export type LoadingProgress = {
   kind?: 'loading_progress';
@@ -1711,6 +1732,7 @@ export type SidebarProjectListProps = SessionRowActions & {
   onStartEditingProject: (project: Project) => void;
   onCancelEditingProject: () => void;
   onSaveProjectName: (projectId: string, nextName: string) => void;
+  onShowProjectTrust: (project: Project) => void;
   onDeleteProject: (project: Project) => void;
   onSessionSelect: (session: SessionWithProvider, projectName: string) => void;
   onNewSession: (project: Project) => void;

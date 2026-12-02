@@ -23,6 +23,7 @@ const context: ProviderRuntimeContext = {
   getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
   normalizeMessage: () => [],
   isProviderInstalled: async () => true,
+  isProjectSettingsTrusted: async () => false,
 };
 
 async function runCursor(options: AnyRecord, { refuse }: FakeCli = {}) {

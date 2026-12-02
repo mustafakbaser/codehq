@@ -501,7 +501,17 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     preset: 'claude_code'
   };
 
-  sdkOptions.settingSources = ['project', 'user', 'local'];
+  // A project's own settings can run commands (hooks, MCP servers, credential
+  // helpers) and change where requests go, so only a project the person trusted
+  // loads them. Without it nothing from the folder is read, and only the MCP
+  // servers passed in `mcpServers`, the user's own, start: `settingSources` alone
+  // would still leave `.mcp.json` to the CLI.
+  if (options.projectSettingsTrusted === true) {
+    sdkOptions.settingSources = ['project', 'user', 'local'];
+  } else {
+    sdkOptions.settingSources = ['user'];
+    sdkOptions.strictMcpConfig = true;
+  }
 
   // A run that only turns its prompt into text (a commit message) gets no tools,
   // and nothing the project ships can add any: no settings files, hooks or MCP
@@ -1397,6 +1407,8 @@ async function queryClaudeSDK(
       providerSessionId,
       model: resolvedModel || options.model,
       effortModels,
+      // Set after the spread: the client's options must not decide this.
+      projectSettingsTrusted: await context.isProjectSettingsTrusted(options.cwd),
     });
 
     const mcpServers = options.textOnly === true ? null : await loadMcpConfig(options.cwd);

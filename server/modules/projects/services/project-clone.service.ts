@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 // cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution.
 import spawn from 'cross-spawn';
 
-import { githubTokensDb } from '@/modules/database/index.js';
+import { githubTokensDb, projectsDb } from '@/modules/database/index.js';
 import { createProject } from '@/modules/projects/services/project-management.service.js';
 import type { WorkspacePathValidationResult } from '@/shared/types.js';
 import { AppError, validateWorkspacePath } from '@/shared/utils.js';
@@ -199,11 +199,15 @@ const defaultDependencies: CloneProjectDependencies = {
   registerProject: async (
     projectPath: string,
     customName: string,
-  ): Promise<{ project: Record<string, unknown> }> =>
-    createProject({
+  ): Promise<{ project: Record<string, unknown> }> => {
+    // A path still registered from an earlier folder must not hand its trust
+    // to what was just cloned there.
+    projectsDb.resetSettingsTrust(projectPath);
+    return createProject({
       projectPath,
       customName,
-    }) as Promise<{ project: Record<string, unknown> }>,
+    }) as Promise<{ project: Record<string, unknown> }>;
+  },
   logError: (message: string, error: unknown): void => {
     console.error(message, error);
   },

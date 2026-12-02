@@ -56,6 +56,7 @@ async function withRun(
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
     createQuery,
   };
 
@@ -178,6 +179,7 @@ test('an unattended run sets no callback, so the SDK declines at once instead of
       getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
       normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
       isProviderInstalled: async () => true,
+      isProjectSettingsTrusted: async () => false,
       createQuery: ({ options }) => {
         passed = options as Record<string, unknown>;
         return Object.assign((async function* () {

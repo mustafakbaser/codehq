@@ -253,6 +253,10 @@ export const api = {
     post('/api/projects/migrate-legacy-stars', { projectIds }),
   toggleProjectStar: (projectId: string) =>
     post(`/api/projects/${encodeURIComponent(projectId)}/toggle-star`),
+  projectTrust: (projectId: string) =>
+    get(`/api/projects/${encodeURIComponent(projectId)}/trust`),
+  setProjectTrust: (projectId: string, trust: 'trusted' | 'restricted') =>
+    put(`/api/projects/${encodeURIComponent(projectId)}/trust`, { trust }),
   // A clone is two requests: the details (GitHub token included) go in this
   // POST body, and the returned `cloneId` is all the progress stream's URL
   // carries — URLs land in access logs, proxy logs and browser history.
