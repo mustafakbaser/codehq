@@ -4,6 +4,38 @@ All notable changes to CodeHQ are documented in this file. Versions follow [Sema
 
 ## Unreleased
 
+### Security
+
+* **auth:** refuse calls and WebSocket upgrades from other sites; list more addresses in `CLOUDCLI_ALLOWED_ORIGINS`
+* **auth:** create the first account only at localhost, an IP address or a name in `CLOUDCLI_ALLOWED_HOSTS`; new passwords need 12 characters
+* **auth:** logging out ends the token and its sockets, failed sign-ins are slowed, and `?token=` works only where the browser cannot send a header
+* **server:** a malformed WebSocket upgrade no longer stops the process
+* **database:** data directory, database files and provider configs with credentials are readable by their owner only
+* **files:** writes, uploads, renames and deletes cannot follow a link out of the project; special files and oversized files are refused
+* **files:** `.gitignore` patterns are evaluated in a worker that is stopped when they take too long
+* **git:** bounded output and time, literal file names, full branch refs, and no programs from the repository's own configuration when the panel is only opened
+* **git:** commit messages are generated without tools, and a restricted agent run cannot start hooks through the push that follows it
+* **taskmaster:** run the installed CLI by its path, never a program the project ships
+* **claude:** a saved Bash rule covers one simple command; everything else asks
+* **claude:** a new project's own settings (hooks, MCP servers, `CLAUDE.md`) load only after the project is trusted; the question lists what they would run
+* **cursor:** trust a folder and skip permissions only on request; blocked commands and plan mode are honored
+* **browser:** upload only project files and attachments, run Chromium with its sandbox (`CLOUDCLI_BROWSER_NO_SANDBOX=1` turns it off), refuse metadata addresses, and replace the agent token when Browser is turned off or on
+* **codex, terminal:** transcripts and terminal output are read in linear time
+* **plugins:** minimal environment for npm, no `.git` assets, no renaming updates
+* **desktop:** use only a local server that proves it belongs to the same user, bind account callbacks to their request, keep the account key away from environments, and give pages only what they need
+* **ci:** least-privilege jobs, builds from the release commit, and a pinned server bundle digest in each desktop build
+
+### Upgrade notes
+
+* The database gains the table `revoked_tokens`. To go back to an earlier version, run `server/modules/database/migrations/revoked-tokens.rollback.sql` as described in the file.
+* Projects gain the column `settings_trust`. Existing projects stay trusted; new ones, and archived ones that are added again, ask once. To go back, run `server/modules/database/migrations/project-settings-trust.rollback.sql` as described in the file.
+* Agent API runs of Claude in a project nobody trusted yet, a fresh clone included, use the user's settings only.
+* The agent API takes its key from `X-API-Key` or `Authorization: Bearer`; `?apiKey=` is no longer accepted.
+* TaskMaster has to be installed globally (`npm install -g task-master-ai`).
+* Cursor asks for a folder to be trusted once, by running `cursor-agent` in the Shell tab.
+* The desktop app asks for one new sign-in to the local server and to cloud environments.
+* A reverse proxy must pass on the Host header with its port, or its address must be listed in `CLOUDCLI_ALLOWED_ORIGINS`.
+
 ### Maintenance
 
 * **ci:** drop the workflows that post to Discord and push to the original's Docker Hub, and start no build automatically

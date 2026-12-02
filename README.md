@@ -122,6 +122,8 @@ Copy [`.env.example`](.env.example) to `.env` and change what you need. The defa
 | `SERVER_PORT` | `3001` | Port of the interface and the API |
 | `HOST` | `0.0.0.0` | Address to listen on; `127.0.0.1` keeps it on this computer |
 | `DATABASE_PATH` | `~/.cloudcli/auth.db` | Account, preferences and session index |
+| `CLOUDCLI_ALLOWED_ORIGINS` | none | Other web addresses whose pages may call the server, comma-separated, for example `https://code.example.com` |
+| `CLOUDCLI_ALLOWED_HOSTS` | none | Host names at which the first account may be created, comma-separated |
 | `CLAUDE_CLI_PATH` | `claude` | The Claude Code executable |
 | `CONTEXT_WINDOW` | `160000` | Window size to assume until Claude reports the real one |
 
@@ -136,7 +138,19 @@ as you, so treat access to it like access to a shell.
 
 - **Do not expose the port to the internet.** Use a VPN, or a reverse proxy with TLS.
 - The server listens on **all interfaces** by default. Set `HOST=127.0.0.1` if only this computer needs it.
-- There is one account, created by the first visitor. Create yours right after the first start, with a strong password.
+- There is one account, created by the first visitor. Create yours right after the first start, with a strong password
+  of at least 12 characters. It can be created at `localhost`, at an IP address, or at a name listed in
+  `CLOUDCLI_ALLOWED_HOSTS` or `CLOUDCLI_ALLOWED_ORIGINS`.
+- Pages of other sites cannot call the server. A reverse proxy has to pass on the `Host` header with its port
+  (`proxy_set_header Host $http_host;` in nginx); otherwise list its address in `CLOUDCLI_ALLOWED_ORIGINS`.
+- Failed sign-ins are slowed down per address. A proxy on the same computer should set `X-Forwarded-For`, or all its
+  visitors count as one address.
+- The optional `API_KEY` covers requests to `/api` only. WebSockets (chat, terminal) rely on the sign-in token.
+- Signing out ends that sign-in on the server and closes its open connections.
+- A project can ship Claude settings that run commands by themselves: hooks, MCP servers, credential helpers. They load
+  only after you trust the project. Until then Claude works there with your own settings, so without its `CLAUDE.md`,
+  skills and `.mcp.json` too. Change the answer from the shield on the project's row. Cursor, Codex and OpenCode follow
+  their own rules for project files.
 - Permission modes that skip approval prompts belong in environments you can afford to lose.
 
 Found a vulnerability? Please do not describe it in public; contact the maintainer through their
