@@ -1,4 +1,5 @@
 import { Star, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { GITHUB_REPO_NAME, GITHUB_REPO_OWNER, GITHUB_REPO_URL } from '@/shared/constants';
 import { useGitHubStars } from '@/modules/sidebar/hooks/useGitHubStars';
@@ -15,12 +16,13 @@ function GitHubIcon({ className }: { className?: string }) {
 
 /** Rendered by SidebarHeader on self-hosted (non-platform) builds to link to the GitHub repo with its star count. */
 export default function GitHubStarBadge() {
+  const { t } = useTranslation();
   const { formattedCount, isDismissed, dismiss } = useGitHubStars(GITHUB_REPO_OWNER, GITHUB_REPO_NAME);
 
   if (IS_PLATFORM || isDismissed) return null;
 
   return (
-    <div className="group/star relative hidden md:block">
+    <div className="group/star relative mt-1.5 hidden md:block [@media(max-height:560px)]:md:hidden">
       <a
         href={GITHUB_REPO_URL}
         target="_blank"
@@ -40,8 +42,8 @@ export default function GitHubStarBadge() {
           e.stopPropagation();
           dismiss();
         }}
-        className="absolute -right-1.5 -top-1.5 hidden h-4 w-4 items-center justify-center rounded-full border border-border/50 bg-muted text-muted-foreground transition-colors hover:text-foreground group-hover/star:flex"
-        aria-label="Dismiss"
+        className="absolute -right-1.5 -top-1.5 hidden h-4 w-4 items-center justify-center rounded-full border border-border/50 bg-muted text-muted-foreground transition-colors hover:text-foreground group-focus-within/star:flex group-hover/star:flex [@media(hover:none)]:flex"
+        aria-label={t('common:buttons.close')}
       >
         <X className="h-2.5 w-2.5" />
       </button>

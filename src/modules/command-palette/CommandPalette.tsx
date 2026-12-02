@@ -159,7 +159,7 @@ function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-xl overflow-hidden p-0">
+      <DialogContent className="max-w-xl overflow-hidden p-0" aria-label={t('sidebar:tooltips.openCommandPalette')}>
         <DialogTitle>{t('commandPalette.title')}</DialogTitle>
         <Command label={t('commandPalette.title')} onKeyDown={handleKeyDown}>
           {page && (

@@ -141,7 +141,7 @@ export default function SessionOptions({
             }}
             title={t('tooltips.cancel')}
           >
-            <X className="h-3 w-3 text-gray-600 dark:text-gray-400" />
+            <X className="h-3 w-3 text-muted-foreground" />
           </button>
         </>
       ) : (

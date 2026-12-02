@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
 import { useProjectSlashCommands } from '@/shared/hooks/useProjectSlashCommands';
@@ -30,6 +31,8 @@ type QuickSettingsPanelViewProps = {
 
 /** Exported as QuickSettingsPanel and rendered by the project-workspace module as its quick settings drawer — an overlay by default, docked into the workspace row when pinned. */
 function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSettingsPanelViewProps) {
+  const { t } = useTranslation('settings');
+  const overlayRef = useRef<HTMLDivElement>(null);
   const { isMobile } = useDeviceSettings({ trackPWA: false });
   const canPin = !isMobile;
   const {
@@ -130,6 +133,19 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
     };
   }, [close, isOpen, isPinned]);
 
+  // Keyboard users land in the panel they opened and return to where they were.
+  useEffect(() => {
+    if (!isOpen || isPinned) return undefined;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const frame = window.requestAnimationFrame(() => {
+      overlayRef.current?.querySelector<HTMLElement>('button, select, input')?.focus({ preventScroll: true });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [isOpen, isPinned]);
+
   const panelBody = (
     <div className="flex h-full flex-col">
       <QuickSettingsPanelHeader
@@ -184,7 +200,10 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
         )
       ) : (
         <div
-          className={`fixed right-0 top-0 z-[9999] h-full w-64 transform border-l border-border bg-background shadow-xl transition-transform duration-150 ease-out ${isOpen ? 'translate-x-0' : 'translate-x-full'} ${isMobile ? 'h-screen' : ''}`}
+          ref={overlayRef}
+          role="dialog"
+          aria-label={t('quickSettings.title')}
+          className={`fixed right-0 top-0 z-[9999] h-dvh w-72 max-w-[85vw] border-l border-border bg-background shadow-xl transition-[transform,visibility] duration-200 ease-[var(--ease-drawer)] ${isOpen ? 'visible translate-x-0' : 'invisible translate-x-full'}`}
         >
           {panelBody}
         </div>
@@ -192,8 +211,9 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
 
       {isOpen && !isPinned && (
         <div
-          className="fixed inset-0 z-[9998] bg-background/80 backdrop-blur-sm transition-opacity duration-150 ease-out"
+          className="fixed inset-0 z-[9998] animate-dialog-overlay-show bg-background/80 backdrop-blur-sm"
           onClick={close}
+          aria-hidden="true"
         />
       )}
     </>

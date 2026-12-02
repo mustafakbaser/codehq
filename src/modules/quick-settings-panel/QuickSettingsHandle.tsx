@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import type { QuickSettingsHandleStyle } from '@/shared/types';
+import { cn } from '@/shared/utils';
 
 type QuickSettingsHandleProps = {
   isOpen: boolean;
@@ -31,14 +32,6 @@ export default function QuickSettingsHandle({
 }: QuickSettingsHandleProps) {
   const { t } = useTranslation('settings');
 
-  const placementClass = isOpen ? 'right-64' : 'right-0';
-  const borderClass = isDragging
-    ? 'border-blue-500 dark:border-blue-400'
-    : 'border-gray-200 dark:border-gray-700';
-  const transitionClass = isDragging
-    ? ''
-    : 'transition-all duration-150 ease-out';
-  const cursorClass = isDragging ? 'cursor-grabbing' : 'cursor-pointer';
   const ariaLabel = isDragging
     ? t('quickSettings.dragHandle.dragging')
     : isOpen
@@ -54,7 +47,15 @@ export default function QuickSettingsHandle({
       onClick={onClick}
       onMouseDown={onMouseDown}
       onTouchStart={onTouchStart}
-      className={`fixed ${placementClass} z-50 ${transitionClass} border bg-white dark:bg-gray-800 ${borderClass} rounded-l-md p-2 shadow-lg transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 ${cursorClass} touch-none`}
+      // Narrow enough to sit in the gutter beside the content; the pseudo-element
+      // keeps the target large without covering anything.
+      className={cn(
+        'group fixed z-40 flex h-16 w-3 touch-none items-center justify-center rounded-l-md border border-r-0 bg-card text-muted-foreground shadow-sm',
+        'before:absolute before:inset-y-0 before:right-0 before:w-6 hover:bg-accent hover:text-foreground',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        isOpen ? 'right-[min(18rem,85vw)]' : 'right-0',
+        isDragging ? 'cursor-grabbing border-primary text-primary' : 'cursor-pointer border-border transition-[right] duration-200',
+      )}
       style={{
         ...style,
         touchAction: 'none',
@@ -65,11 +66,11 @@ export default function QuickSettingsHandle({
       title={title}
     >
       {isDragging ? (
-        <GripVertical className="h-5 w-5 text-blue-500 dark:text-blue-400" />
+        <GripVertical className="h-3 w-3" />
       ) : isOpen ? (
-        <ChevronRight className="h-5 w-5 text-gray-600 dark:text-gray-400" />
+        <ChevronRight className="h-3 w-3" />
       ) : (
-        <ChevronLeft className="h-5 w-5 text-gray-600 dark:text-gray-400" />
+        <ChevronLeft className="h-3 w-3" />
       )}
     </button>
   );

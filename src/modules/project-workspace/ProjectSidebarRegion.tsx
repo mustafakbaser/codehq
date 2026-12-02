@@ -117,7 +117,8 @@ function ProjectSidebarRegion({
 
   if (!isMobile) {
     return (
-      <div
+      <aside
+        aria-label={t('versionUpdate.ariaLabels.sidebar')}
         className="relative h-full flex-shrink-0 border-r border-border/50"
         style={isSidebarResizable ? { width: sidebarWidth } : undefined}
       >
@@ -131,7 +132,7 @@ function ProjectSidebarRegion({
             aria-valuemin={SIDEBAR_WIDTH_MIN}
             aria-valuemax={SIDEBAR_WIDTH_MAX}
             tabIndex={0}
-            className="absolute inset-y-0 -right-0.5 z-10 w-1 cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none"
+            className="absolute inset-y-0 -right-0.5 z-10 w-1 cursor-col-resize before:absolute before:inset-y-0 before:-left-2 before:-right-2 hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none"
             onPointerDown={handleResizeStart}
             onPointerMove={handleResizeMove}
             onPointerUp={handleResizeEnd}
@@ -140,13 +141,13 @@ function ProjectSidebarRegion({
             onKeyDown={handleResizeKeyDown}
           />
         )}
-      </div>
+      </aside>
     );
   }
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex transition-all duration-150 ease-out ${
+      className={`fixed inset-0 z-50 flex transition-[opacity,visibility] duration-200 ease-out ${
         sidebarOpen ? 'visible opacity-100' : 'invisible opacity-0'
       }`}
     >
@@ -156,15 +157,16 @@ function ProjectSidebarRegion({
         onTouchStart={handleBackdropTouch}
         aria-label={t('versionUpdate.ariaLabels.closeSidebar')}
       />
-      <div
-        className={`relative h-full w-[85vw] max-w-sm transform border-r border-border/40 bg-card transition-transform duration-150 ease-out sm:w-80 ${
+      <aside
+        aria-label={t('versionUpdate.ariaLabels.sidebar')}
+        className={`relative h-full w-[85vw] max-w-sm transform border-r border-border/40 bg-card transition-transform duration-200 ease-[var(--ease-drawer)] sm:w-80 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         onClick={(event) => event.stopPropagation()}
         onTouchStart={(event) => event.stopPropagation()}
       >
         <Sidebar {...sidebarSharedProps} />
-      </div>
+      </aside>
     </div>
   );
 }
