@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +29,7 @@ const pathExtKey = findEnvKey('PATHEXT');
 //   update-new-version written into `version` by a successful update
 //   update-stdout/-stderr, update-exit, update-sleep-ms shape the update run
 //   update-count       incremented on every update run
+//   update-cwd         the folder the update run was started in
 //   update-finished    written when an update ran to the end (a killed one never does)
 //   ignore-sigterm     the update run survives SIGTERM, so only SIGKILL stops it
 //   child-sleep-ms     the update run starts a child (its pid in child-pid) that
@@ -52,6 +53,7 @@ if (command === '--version') {
 // 'install' stands in for npm, which Codex's fallback updater runs.
 if (command === 'update' || command === 'upgrade' || command === 'install') {
   fs.writeFileSync(path.join(dir, 'update-count'), String(Number(read('update-count', '0')) + 1));
+  fs.writeFileSync(path.join(dir, 'update-cwd'), process.cwd());
   if (read('ignore-sigterm', '')) {
     process.on('SIGTERM', () => {});
   }
@@ -572,6 +574,21 @@ test('updateCli runs the CLI\'s own updater and reports the version before and a
     assert.equal(openCodeResult.command, 'opencode upgrade');
     assert.equal(openCodeResult.installedVersion, '1.19.0');
     assert.equal(await opencode.read('update-count'), '1');
+  });
+});
+
+test('updateCli starts the updater in the home directory, not where the server was started', async () => {
+  await withIsolatedCliEnv(async (binDir) => {
+    const claude = await createFakeCli(binDir, 'claude');
+    await claude.set('version', '2.1.295 (Claude Code)\n');
+    const homeDir = await realpath(await mkdtemp(path.join(binDir, 'home-')));
+    const homedir = mock.method(os, 'homedir', () => homeDir);
+    try {
+      await createService().updateCli('claude');
+    } finally {
+      homedir.mock.restore();
+    }
+    assert.equal(await claude.read('update-cwd'), homeDir);
   });
 });
 

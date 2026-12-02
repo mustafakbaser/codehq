@@ -62,12 +62,11 @@ export const providerMcpService = {
       });
     }
 
-    const scope = input.scope ?? 'project';
     const results: Array<{ provider: LLMProvider; created: boolean; error?: string }> = [];
     const providers = providerRegistry.listProviders();
     for (const provider of providers) {
       try {
-        await provider.mcp.upsertServer({ ...input, scope });
+        await provider.mcp.upsertServer(input);
         results.push({ provider: provider.id, created: true });
       } catch (error) {
         results.push({

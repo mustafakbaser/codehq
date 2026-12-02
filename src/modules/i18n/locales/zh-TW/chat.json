@@ -78,7 +78,9 @@
     "needsInput": "{{agent}} 需要你的輸入",
     "dismiss": "拒絕",
     "alwaysAllow": "一律允許",
-    "alwaysAllowCovers": "「一律允許」適用於"
+    "alwaysAllowCovers": "「一律允許」適用於",
+    "toolInput": "工具輸入",
+    "cannotRemember": "此指令只能允許一次。儲存的規則僅適用於單一簡單指令。"
   },
   "permissions": {
     "grant": "授予 {{tool}} 權限",
@@ -99,6 +101,18 @@
   "usageLimit": {
     "resetAt": "Claude 使用限制已達到。您的限制將在 **{{time}} {{timezone}}** - {{date}} 重置"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "在執行指令或變更檔案之前，如果你的規則尚未允許，會在此處詢問。"
+    },
+    "opencode": {
+      "default": "在執行指令或變更檔案之前，如果你的規則尚未允許，會在此處詢問。"
+    },
+    "cursor": {
+      "default": "由 Cursor CLI 本身的設定決定執行哪些指令；無法在此要求核准。",
+      "plan": "不略過權限執行。由 Cursor CLI 本身的設定決定執行哪些指令。"
+    }
+  },
   "codex": {
     "permissionMode": "權限模式",
     "modes": {
@@ -109,7 +123,7 @@
       "plan": "計畫模式"
     },
     "descriptions": {
-      "default": "只有受信任的指令（ls、cat、grep、git status 等）自動執行。其他指令將被略過。可以寫入工作區。",
+      "default": "在工作區沙箱內執行指令。Codex 決定何時需要核准；此非互動式整合無法核准請求。",
       "auto": "由模型分類器針對每次工具呼叫決定核准或拒絕。免手動操作，但比 Bypass 安全——仍可能發生拒絕。",
       "acceptEdits": "工作區內的所有指令自動執行。完全自動模式，具有沙箱執行功能。",
       "bypassPermissions": "完全的系統存取，無限制。所有指令自動執行，具有完整的磁碟和網路存取權限。請謹慎使用。",

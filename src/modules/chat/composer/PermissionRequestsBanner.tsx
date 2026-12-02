@@ -46,6 +46,21 @@ const PatternList = ({ patterns }: { patterns: string[] }) => (
 );
 
 /**
+ * The text a person approves: a shell command as it will run, with its line
+ * breaks, and every other input field after it.
+ */
+const readRequestDetails = (input: unknown): { command: string | null; rest: string } => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { command: null, rest: formatToolInputForDisplay(input) };
+  }
+  const { command, ...others } = input as Record<string, unknown>;
+  if (typeof command !== 'string') {
+    return { command: null, rest: formatToolInputForDisplay(input) };
+  }
+  return { command, rest: Object.keys(others).length > 0 ? formatToolInputForDisplay(others) : '' };
+};
+
+/**
  * Rendered by chat's ChatComposer above the input to surface pending tool
  * permission requests and their allow/deny/remember actions.
  *
@@ -87,20 +102,18 @@ export default function PermissionRequestsBanner({
         }
 
         const rawInput = formatToolInputForDisplay(request.input);
+        const { command, rest } = readRequestDetails(request.input);
         const alwaysPatterns = readContextPatterns(request.context, 'always');
         const requestedPatterns = readContextPatterns(request.context, 'patterns') ?? [];
         const permissionEntry = alwaysPatterns ? null : buildClaudeToolPermissionEntry(request.toolName, rawInput);
         const settings = getClaudeSettings();
         const alreadyAllowed = permissionEntry ? settings.allowedTools.includes(permissionEntry) : false;
         const rememberLabel = alreadyAllowed ? 'Allow (saved)' : 'Allow & remember';
-        const matchingRequestIds = permissionEntry
-          ? pendingPermissionRequests
-              .filter(
-                (item) =>
-                  buildClaudeToolPermissionEntry(item.toolName, formatToolInputForDisplay(item.input)) === permissionEntry,
-              )
-              .map((item) => item.requestId)
-          : [request.requestId];
+        // Remembering answers this request and exact repeats of it. Another call
+        // the same rule would cover has its own prompt, which nobody has read yet.
+        const identicalRequestIds = filteredRequests
+          .filter((item) => item.toolName === request.toolName && formatToolInputForDisplay(item.input) === rawInput)
+          .map((item) => item.requestId);
 
         return (
           <Confirmation key={request.requestId} approval="pending">
@@ -126,6 +139,13 @@ export default function PermissionRequestsBanner({
                       <PatternList patterns={alwaysPatterns} />
                     </div>
                   )}
+                  {!alwaysPatterns && !permissionEntry && (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {t('chat:agentPrompts.cannotRemember', {
+                        defaultValue: 'This command can only be allowed once. A saved rule covers a single plain command.',
+                      })}
+                    </div>
+                  )}
                   {permissionEntry && (
                     <div className="mt-1 text-xs text-muted-foreground">
                       Allow rule: <code className="rounded bg-muted px-1 py-0.5 text-xs">{permissionEntry}</code>
@@ -135,15 +155,17 @@ export default function PermissionRequestsBanner({
               </ConfirmationRequest>
             </ConfirmationTitle>
 
-            {rawInput && (
-              <details className="mt-2">
-                <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-                  View tool input
-                </summary>
-                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/50 p-2 text-xs text-muted-foreground">
-                  {rawInput}
-                </pre>
-              </details>
+            {(command || rest) && (
+              // Focusable so the whole input can be scrolled from the keyboard.
+              <div
+                role="region"
+                aria-label={t('chat:agentPrompts.toolInput', { defaultValue: 'Tool input' })}
+                tabIndex={0}
+                className="mt-2 max-h-60 space-y-2 overflow-auto rounded-md border bg-muted/50 p-2 text-xs"
+              >
+                {command && <pre className="whitespace-pre-wrap break-words text-foreground">{command}</pre>}
+                {rest && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{rest}</pre>}
+              </div>
             )}
 
             <ConfirmationActions>
@@ -167,7 +189,7 @@ export default function PermissionRequestsBanner({
                     if (permissionEntry && !alreadyAllowed) {
                       handleGrantToolPermission({ entry: permissionEntry, toolName: request.toolName });
                     }
-                    handlePermissionDecision(matchingRequestIds, { allow: true, rememberEntry: permissionEntry });
+                    handlePermissionDecision(identicalRequestIds, { allow: true, rememberEntry: permissionEntry });
                   }}
                   disabled={!permissionEntry}
                 >

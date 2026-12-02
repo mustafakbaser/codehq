@@ -42,7 +42,7 @@ export class ClaudeMcpProvider extends McpProvider {
     servers: Record<string, unknown>,
   ): Promise<void> {
     if (scope === 'project') {
-      const filePath = path.join(workspacePath, '.mcp.json');
+      const filePath = await this.resolveProjectConfigPath(workspacePath, '.mcp.json');
       const config = await readJsonConfig(filePath);
       config.mcpServers = servers;
       await writeJsonConfig(filePath, config);

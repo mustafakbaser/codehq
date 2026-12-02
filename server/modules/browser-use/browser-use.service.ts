@@ -11,7 +11,9 @@ import { appConfigDb } from '@/modules/database/index.js';
 import { providerMcpService } from '@/modules/providers/index.js';
 import { getModuleDirectory } from '@/shared/utils.js';
 
+import { assertBrowserDestinationAllowed } from './browser-use-navigation.service.js';
 import { getBrowserUseRuntime } from './browser-use-runtime.js';
+import { readUploadFiles } from './browser-use-uploads.service.js';
 
 const require = createRequire(import.meta.url);
 const __dirname = getModuleDirectory(import.meta.url);
@@ -19,6 +21,8 @@ const MAX_SESSIONS_PER_OWNER = Number.parseInt(process.env.CLOUDCLI_BROWSER_USE_
 const SESSION_TTL_MS = Number.parseInt(process.env.CLOUDCLI_BROWSER_USE_SESSION_TTL_MS || String(30 * 60 * 1000), 10);
 const BROWSER_USE_SETTINGS_KEY = 'browser_use_settings';
 const BROWSER_USE_MCP_TOKEN_KEY = 'browser_use_mcp_token';
+/** Set once the token has only been written to configs private to their owner. */
+const BROWSER_USE_MCP_TOKEN_PRIVATE_KEY = 'browser_use_mcp_token_private';
 
 type BrowserUseRuntime = ReturnType<typeof getBrowserUseRuntime>;
 type BrowserUseSessionStatus = 'ready' | 'stopped' | 'unavailable';
@@ -91,6 +95,10 @@ function withSessionLock<T>(sessionId: string, action: () => Promise<T>): Promis
   });
   return run;
 }
+
+// Sessions whose browser is still starting; they count against the limit.
+let startingSessions = 0;
+let settingsUpdate: Promise<unknown> = Promise.resolve();
 let installPromise: Promise<{ success: boolean; message: string }> | null = null;
 let lastInstallMessage: string | null = null;
 let runtimeProbeCache: { value: RuntimeProbe; updatedAt: number } | null = null;
@@ -138,6 +146,11 @@ function getOrCreateMcpToken(): string {
   const token = randomBytes(32).toString('hex');
   appConfigDb.set(BROWSER_USE_MCP_TOKEN_KEY, token);
   return token;
+}
+
+/** Invalidates the token written into agent configs, so copies of it stop working. */
+function rotateMcpToken(): void {
+  appConfigDb.set(BROWSER_USE_MCP_TOKEN_KEY, randomBytes(32).toString('hex'));
 }
 
 function getSetupMessage(settings: BrowserUseSettings, readiness: RuntimeReadiness): string {
@@ -207,6 +220,10 @@ function getProfilePath(profileName: string): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80) || 'default';
+  // "." and ".." would name the profile folder itself or its parent.
+  if (/^\.+$/.test(safeName)) {
+    throw new Error('Invalid browser profile name.');
+  }
   return path.join(PROFILE_ROOT, safeName);
 }
 
@@ -363,43 +380,6 @@ function normalizeUrl(rawUrl: string): string {
   return parsed.toString();
 }
 
-const MAX_UPLOAD_FILES = 10;
-const MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024;
-
-/**
- * Validates file paths an agent wants to attach to a page's file input.
- * Only absolute paths to existing regular files within the size cap are accepted, and symlinks are
- * resolved so the size/type checks apply to the real target.
- */
-function resolveUploadFiles(rawPaths: string[]): string[] {
-  if (rawPaths.length === 0) {
-    throw new Error('Provide at least one file path.');
-  }
-  if (rawPaths.length > MAX_UPLOAD_FILES) {
-    throw new Error(`At most ${MAX_UPLOAD_FILES} files can be uploaded at once.`);
-  }
-  return rawPaths.map((rawPath) => {
-    if (!path.isAbsolute(rawPath)) {
-      throw new Error(`File path must be absolute: ${rawPath}`);
-    }
-    let realPath: string;
-    let stat: fs.Stats;
-    try {
-      realPath = fs.realpathSync(rawPath);
-      stat = fs.statSync(realPath);
-    } catch {
-      throw new Error(`File not found: ${rawPath}`);
-    }
-    if (!stat.isFile()) {
-      throw new Error(`Not a regular file: ${rawPath}`);
-    }
-    if (stat.size > MAX_UPLOAD_FILE_BYTES) {
-      throw new Error(`File is larger than ${MAX_UPLOAD_FILE_BYTES / (1024 * 1024)} MB: ${rawPath}`);
-    }
-    return realPath;
-  });
-}
-
 function publicSession(session: BrowserUseSession): PublicBrowserUseSession {
   const { ownerId: _ownerId, ...publicFields } = session;
   return publicFields;
@@ -409,21 +389,71 @@ function ownerSessions(ownerId: string): BrowserUseSession[] {
   return [...sessions.values()].filter((session) => session.ownerId === ownerId);
 }
 
+async function closeRuntime(handle: RuntimeHandle): Promise<void> {
+  await handle.context?.close?.().catch(() => undefined);
+  await handle.browser?.close().catch(() => undefined);
+}
+
 async function closeHandle(sessionId: string): Promise<void> {
   const handle = handles.get(sessionId);
   handles.delete(sessionId);
-  await handle?.context?.close?.().catch(() => undefined);
-  await handle?.browser?.close().catch(() => undefined);
+  if (handle) await closeRuntime(handle);
+}
+
+/** Starts Chromium, with a persistent profile when one is named. */
+async function launchBrowser(playwright: any, profilePath: string | null): Promise<RuntimeHandle> {
+  // Pages are untrusted, so Chromium keeps its own sandbox. It cannot run as root or in
+  // containers without user namespaces; there the operator turns it off explicitly.
+  const chromiumSandbox = process.env.CLOUDCLI_BROWSER_NO_SANDBOX !== '1';
+  const launchOptions = {
+    headless: true,
+    chromiumSandbox,
+    args: ['--disable-dev-shm-usage'],
+  };
+  const contextOptions = {
+    viewport: { width: 1440, height: 900 },
+    serviceWorkers: 'block',
+  };
+
+  const handle: RuntimeHandle = {};
+  try {
+    if (profilePath) {
+      // Profiles hold cookies and logins.
+      fs.mkdirSync(PROFILE_ROOT, { recursive: true, mode: 0o700 });
+      fs.chmodSync(PROFILE_ROOT, 0o700);
+      handle.context = await playwright.chromium.launchPersistentContext(profilePath, {
+        ...launchOptions,
+        ...contextOptions,
+      });
+      handle.page = handle.context.pages()[0] || await handle.context.newPage();
+    } else {
+      handle.browser = await playwright.chromium.launch(launchOptions);
+      handle.context = await handle.browser.newContext(contextOptions);
+      handle.page = await handle.context.newPage();
+    }
+    return handle;
+  } catch (error) {
+    await closeRuntime(handle);
+    const reason = (error instanceof Error ? error.message : String(error)).slice(0, 2_000);
+    const hint = chromiumSandbox
+      ? ' If CodeHQ runs as root or in a container, Chromium cannot use its sandbox: run CodeHQ as a regular user, or set CLOUDCLI_BROWSER_NO_SANDBOX=1 on the server to start it without one.'
+      : '';
+    throw new Error(`Chromium could not be started: ${reason}${hint}`);
+  }
 }
 
 async function expireStaleSessions(now = Date.now()): Promise<void> {
   await Promise.all([...sessions.values()].map(async (session) => {
-    if (session.status !== 'ready') {
+    if (session.status === 'stopped') {
       return;
     }
 
     const updatedAt = Date.parse(session.updatedAt);
     if (!Number.isFinite(updatedAt) || now - updatedAt <= SESSION_TTL_MS) {
+      return;
+    }
+    if (session.status === 'unavailable') {
+      sessions.delete(session.id);
       return;
     }
 
@@ -435,9 +465,25 @@ async function expireStaleSessions(now = Date.now()): Promise<void> {
   }));
 }
 
+/**
+ * Checks where the page and its frames ended up, since a redirect, a link or a script
+ * can leave the address that was asked for. A refused page is closed to about:blank
+ * before its content is returned.
+ */
+async function assertPageAllowed(page: any): Promise<void> {
+  const urls = new Set<string>([page.url(), ...(page.frames?.() ?? []).map((frame: any) => frame.url())]);
+  try {
+    await Promise.all([...urls].map(assertBrowserDestinationAllowed));
+  } catch (error) {
+    await page.goto('about:blank').catch(() => undefined);
+    throw error;
+  }
+}
+
 /** Caller must hold the session lock for `session.id`. */
 async function navigateLocked(session: BrowserUseSession, handle: RuntimeHandle, rawUrl: string): Promise<void> {
   const url = normalizeUrl(rawUrl);
+  await assertBrowserDestinationAllowed(url);
   await handle.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   session.lastAction = `navigate:${url}`;
   session.cursor = null;
@@ -445,6 +491,7 @@ async function navigateLocked(session: BrowserUseSession, handle: RuntimeHandle,
 
 async function captureSession(session: BrowserUseSession, page: any): Promise<void> {
   const screenshot = await page.screenshot({ type: 'jpeg', quality: 72, fullPage: false });
+  await assertPageAllowed(page);
   session.screenshotDataUrl = `data:image/jpeg;base64,${Buffer.from(screenshot).toString('base64')}`;
   session.title = await page.title().catch(() => null);
   session.url = page.url() || session.url;
@@ -484,19 +531,29 @@ export const browserUseService = {
   },
 
   async updateSettings(settings: Partial<BrowserUseSettings>) {
-    const current = readSettings();
-    const nextSettings = {
-      enabled: typeof settings.enabled === 'boolean' ? settings.enabled : current.enabled,
-    };
+    // One change at a time: an enable must not register while a disable is still removing.
+    const run = settingsUpdate.then(async () => {
+      const current = readSettings();
+      const nextSettings = {
+        enabled: typeof settings.enabled === 'boolean' ? settings.enabled : current.enabled,
+      };
+      // Before anything that can fail, so a config that could not be cleaned up holds a dead token.
+      if (nextSettings.enabled !== current.enabled) {
+        rotateMcpToken();
+        appConfigDb.set(BROWSER_USE_MCP_TOKEN_PRIVATE_KEY, '1');
+      }
 
-    const next = writeSettings(nextSettings);
-    if (next.enabled) {
-      await this.registerAgentMcp();
-    } else if (current.enabled) {
-      await this.unregisterAgentMcp();
-      await this.stopAllSessions();
-    }
-    return next;
+      const next = writeSettings(nextSettings);
+      if (next.enabled) {
+        await this.registerAgentMcp();
+      } else if (current.enabled) {
+        await this.unregisterAgentMcp();
+        await this.stopAllSessions();
+      }
+      return next;
+    });
+    settingsUpdate = run.catch(() => undefined);
+    return run;
   },
 
   async getStatus() {
@@ -533,6 +590,25 @@ export const browserUseService = {
       },
     });
     return { name: MCP_SERVER_NAME, command, args, results };
+  },
+
+  /**
+   * Used by the server entrypoint at start. Earlier versions wrote the token into
+   * agent configs that other accounts of the machine could read, so an install
+   * that keeps Browser enabled replaces it once; writing the configs again also
+   * narrows their mode.
+   */
+  async replaceExposedMcpToken(): Promise<void> {
+    const run = settingsUpdate.then(async () => {
+      if (appConfigDb.get(BROWSER_USE_MCP_TOKEN_PRIVATE_KEY) || !readSettings().enabled) {
+        return;
+      }
+      rotateMcpToken();
+      await this.registerAgentMcp();
+      appConfigDb.set(BROWSER_USE_MCP_TOKEN_PRIVATE_KEY, '1');
+    });
+    settingsUpdate = run.catch(() => undefined);
+    return run;
   },
 
   getMcpToken() {
@@ -590,46 +666,41 @@ export const browserUseService = {
     };
 
     const activeOwnerSessions = ownerSessions(AGENT_OWNER_ID).filter((item) => item.status === 'ready');
-    if (activeOwnerSessions.length >= MAX_SESSIONS_PER_OWNER) {
+    if (activeOwnerSessions.length + startingSessions >= MAX_SESSIONS_PER_OWNER) {
       throw new Error(`Browser is limited to ${MAX_SESSIONS_PER_OWNER} active agent sessions.`);
     }
 
     const readiness = getRuntimeReadiness();
-    if (!settings.enabled || !readiness.playwrightInstalled || !readiness.chromiumInstalled || !readiness.playwright) {
+    if (!readiness.playwrightInstalled || !readiness.chromiumInstalled || !readiness.playwright) {
       session.message = getSetupMessage(settings, readiness);
+      // An agent that retries leaves one entry behind, not one per attempt.
+      for (const item of ownerSessions(AGENT_OWNER_ID)) {
+        if (item.status === 'unavailable') sessions.delete(item.id);
+      }
       sessions.set(session.id, session);
       return publicSession(session);
     }
 
-    let browser: any | undefined;
-    let context: any | undefined;
-    let page: any;
-    const launchOptions = {
-      headless: true,
-      args: ['--disable-dev-shm-usage'],
-    };
-    const contextOptions = {
-      viewport: { width: 1440, height: 900 },
-      serviceWorkers: 'block',
-    };
-
-    if (profileName) {
-      fs.mkdirSync(PROFILE_ROOT, { recursive: true });
-      context = await readiness.playwright.chromium.launchPersistentContext(getProfilePath(profileName), {
-        ...launchOptions,
-        ...contextOptions,
-      });
-      page = context.pages()[0] || await context.newPage();
-    } else {
-      browser = await readiness.playwright.chromium.launch(launchOptions);
-      context = await browser.newContext(contextOptions);
-      page = await context.newPage();
+    const profilePath = profileName ? getProfilePath(profileName) : null;
+    const tokenAtStart = getOrCreateMcpToken();
+    startingSessions += 1;
+    let handle: RuntimeHandle;
+    try {
+      handle = await launchBrowser(readiness.playwright, profilePath);
+      // Disabling stops the sessions it knows; one that was still starting has to notice itself.
+      // The token also covers a disable that was followed by an enable.
+      if (!readSettings().enabled || getOrCreateMcpToken() !== tokenAtStart) {
+        await closeRuntime(handle);
+        throw new Error('Browser agent tools are disabled.');
+      }
+      session.status = 'ready';
+      session.message = 'Browser session is ready.';
+      sessions.set(session.id, session);
+      handles.set(session.id, handle);
+    } finally {
+      startingSessions -= 1;
     }
-    session.status = 'ready';
-    session.message = 'Browser session is ready.';
-    sessions.set(session.id, session);
-    handles.set(session.id, { browser, context, page });
-    await captureSession(session, page);
+    await captureSession(session, handle.page);
     return publicSession(session);
   },
 
@@ -690,6 +761,7 @@ export const browserUseService = {
       }
       await captureSession(session, handle.page);
       const text = await handle.page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
+      await assertPageAllowed(handle.page);
       return {
         session: publicSession(session),
         text: text.slice(0, 30_000),
@@ -802,20 +874,20 @@ export const browserUseService = {
   },
 
   async agentUploadFiles(sessionId: string, input: { selector?: string; paths: string[] }) {
-    // Validate the files first so bad input fails fast, before taking the session lock.
-    const files = resolveUploadFiles(input.paths);
     return withSessionLock(sessionId, async () => {
       const session = await this.getAgentSession(sessionId);
       const handle = handles.get(sessionId);
       if (!handle?.page) {
         throw new Error('Browser runtime handle is not available.');
       }
+      // Only after the session checks: a disabled browser must not answer questions about files.
+      const files = await readUploadFiles(input.paths);
       const selector = input.selector || 'input[type="file"]';
       // setInputFiles works on hidden inputs too, which is how most upload widgets are built.
       await handle.page.locator(selector).first().setInputFiles(files, { timeout: 10_000 });
       session.lastAction = `upload_files:${files.length}`;
       await captureSession(session, handle.page);
-      return { session: publicSession(session), uploaded: files.map((file) => path.basename(file)) };
+      return { session: publicSession(session), uploaded: files.map((file) => file.name) };
     });
   },
 

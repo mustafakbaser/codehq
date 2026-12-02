@@ -1,4 +1,3 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -10,13 +9,18 @@ import {
   AppError,
   readObjectRecord,
   readOptionalString,
+  readRegularFile,
   readStringArray,
   readStringRecord,
+  writeSecretFile,
 } from '@/shared/utils.js';
+
+/** Upper bound for a config.toml; a project's own file is the repository's content. */
+const MAX_TOML_CONFIG_BYTES = 16 * 1024 * 1024;
 
 const readTomlConfig = async (filePath: string): Promise<Record<string, unknown>> => {
   try {
-    const content = await readFile(filePath, 'utf8');
+    const content = (await readRegularFile(filePath, MAX_TOML_CONFIG_BYTES)).toString('utf8');
     const parsed = TOML.parse(content) as Record<string, unknown>;
     return readObjectRecord(parsed) ?? {};
   } catch (error) {
@@ -29,9 +33,7 @@ const readTomlConfig = async (filePath: string): Promise<Record<string, unknown>
 };
 
 const writeTomlConfig = async (filePath: string, data: Record<string, unknown>): Promise<void> => {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const toml = TOML.stringify(data as never);
-  await writeFile(filePath, toml, 'utf8');
+  await writeSecretFile(filePath, TOML.stringify(data as never));
 };
 
 export class CodexMcpProvider extends McpProvider {
@@ -54,7 +56,7 @@ export class CodexMcpProvider extends McpProvider {
   ): Promise<void> {
     const filePath = scope === 'user'
       ? path.join(os.homedir(), '.codex', 'config.toml')
-      : path.join(workspacePath, '.codex', 'config.toml');
+      : await this.resolveProjectConfigPath(workspacePath, path.join('.codex', 'config.toml'));
     const config = await readTomlConfig(filePath);
     config.mcp_servers = servers;
     await writeTomlConfig(filePath, config);

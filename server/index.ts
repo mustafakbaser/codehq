@@ -391,6 +391,10 @@ async function startServer() {
             initializeScheduledMessageDispatcher(providerRuntimeService);
             initializeClaudeCliTurnNotifications();
 
+            browserUseService.replaceExposedMcpToken().catch((error) => {
+                console.error('[Browser] Could not replace the agent token:', getErrorMessage(error));
+            });
+
             // Start server-side plugin processes for enabled plugins
             startEnabledPluginServers().catch(err => {
                 console.error('[Plugins] Error during startup:', err.message);

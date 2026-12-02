@@ -85,7 +85,9 @@
     "needsInput": "{{agent}} a besoin de votre réponse",
     "dismiss": "Refuser",
     "alwaysAllow": "Toujours autoriser",
-    "alwaysAllowCovers": "« Toujours autoriser » couvre"
+    "alwaysAllowCovers": "« Toujours autoriser » couvre",
+    "toolInput": "Entrée de l'outil",
+    "cannotRemember": "Cette commande ne peut être autorisée qu'une fois. Une règle enregistrée couvre une seule commande simple."
   },
   "permissions": {
     "grant": "Autoriser {{tool}}",
@@ -106,6 +108,18 @@
   "usageLimit": {
     "resetAt": "Limite d'utilisation Claude atteinte. Votre limite sera réinitialisée à **{{time}} {{timezone}}** - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Demande ici avant d'exécuter des commandes ou de modifier des fichiers que vos règles n'autorisent pas déjà."
+    },
+    "opencode": {
+      "default": "Demande ici avant d'exécuter des commandes ou de modifier des fichiers que vos règles n'autorisent pas déjà."
+    },
+    "cursor": {
+      "default": "Les réglages de la CLI Cursor décident des commandes exécutées ; elle ne peut pas demander d'approbation ici.",
+      "plan": "S'exécute sans ignorer les autorisations. Les réglages de la CLI Cursor décident des commandes exécutées."
+    }
+  },
   "codex": {
     "permissionMode": "Mode de permission",
     "modes": {
@@ -116,7 +130,7 @@
       "plan": "Mode planification"
     },
     "descriptions": {
-      "default": "Seules les commandes de confiance (ls, cat, grep, git status, etc.) s'exécutent automatiquement. Les autres commandes sont ignorées. Peut écrire dans l'espace de travail.",
+      "default": "Exécute les commandes dans le bac à sable de l’espace de travail. Codex décide quand une approbation est nécessaire ; les demandes ne peuvent pas être approuvées dans cette intégration non interactive.",
       "auto": "Un classifieur de modèle décide pour chaque appel d'outil d'approuver ou refuser. Mode mains libres, mais plus sûr que le contournement — des refus peuvent toujours se produire.",
       "acceptEdits": "Toutes les commandes s'exécutent automatiquement dans l'espace de travail. Mode entièrement automatique avec exécution sandboxée.",
       "bypassPermissions": "Accès système complet sans restrictions. Toutes les commandes s'exécutent automatiquement avec accès disque et réseau complet. À utiliser avec précaution.",

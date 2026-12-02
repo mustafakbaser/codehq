@@ -104,6 +104,11 @@ function readCommandError(error: unknown): string {
   return String(commandError.stdout || commandError.stderr || commandError.message || '');
 }
 
+/** One shell word with exactly this value. */
+function quoteForShell(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
 function showSandboxHelp(output: CliOutput): void {
   output.log(`
 ${terminalTextStyles.bright('CloudCLI Sandbox')} — Run CloudCLI inside Docker Sandboxes
@@ -358,22 +363,23 @@ export function createSandboxCommandService(
 
           if (options.environmentVariables.length > 0) {
             dependencies.output.log(`${terminalTextStyles.info('▶')} Setting environment variables...`);
-            const validEnvironmentVariables = options.environmentVariables
-              .filter((environmentVariable) => /^\w+=.+$/.test(environmentVariable));
-            const exports = validEnvironmentVariables
-              .map((environmentVariable) => `export ${environmentVariable}`)
-              .join('\n');
-            if (exports) {
+            const isValid = (environmentVariable: string) => /^[A-Za-z_]\w*=.+$/.test(environmentVariable);
+            const exportLines = options.environmentVariables.filter(isValid).map((environmentVariable) => {
+              const separator = environmentVariable.indexOf('=');
+              const name = environmentVariable.slice(0, separator);
+              return `export ${name}=${quoteForShell(environmentVariable.slice(separator + 1))}`;
+            });
+            if (exportLines.length > 0) {
               dependencies.runSandboxCommand([
                 'exec',
                 sandboxName,
                 'bash',
                 '-c',
-                `echo '${exports}' >> /etc/sandbox-persistent.sh`,
+                `printf '%s\\n' ${exportLines.map(quoteForShell).join(' ')} >> /etc/sandbox-persistent.sh`,
               ]);
             }
             const invalidEnvironmentVariables = options.environmentVariables
-              .filter((environmentVariable) => !/^\w+=.+$/.test(environmentVariable));
+              .filter((environmentVariable) => !isValid(environmentVariable));
             if (invalidEnvironmentVariables.length > 0) {
               dependencies.output.log(
                 `${terminalTextStyles.warn('⚠')}  Skipped invalid env vars: ${invalidEnvironmentVariables.join(', ')} (expected KEY=VALUE)`,

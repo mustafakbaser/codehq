@@ -84,6 +84,8 @@ type ComposerPermissionMenuProps = {
   permissionModes: PermissionMode[];
   onSelectPermissionMode: (mode: PermissionMode) => void;
   providerLabel: string;
+  /** The provider the modes belong to; some describe a mode in their own words. */
+  provider?: string;
 };
 
 /**
@@ -95,6 +97,7 @@ function ComposerPermissionMenu({
   permissionModes,
   onSelectPermissionMode,
   providerLabel,
+  provider,
 }: ComposerPermissionMenuProps) {
   const { t } = useTranslation('chat');
   const [isOpen, setIsOpen] = useState(false);
@@ -102,6 +105,11 @@ function ComposerPermissionMenu({
   const { triggerRef, menuRef, anchor, updateAnchor } = useComposerMenuAnchor(isOpen, close, 22 * 16);
   const modeLabel = (mode: PermissionMode) =>
     t(`codex.modes.${mode}`, { defaultValue: getAppearance(mode).label || mode });
+  // What a mode really does differs by provider, so its own wording wins.
+  const modeDescription = (mode: PermissionMode) =>
+    (provider && t(`permissionDescriptions.${provider}.${mode}`, { defaultValue: '' }))
+    || t(`codex.descriptions.${mode}`, { defaultValue: '' })
+    || undefined;
   const activeModeLabel = modeLabel(permissionMode);
   // The name is shown only where the composer has room for it, so it never
   // pushes the model menu and the send button onto a second row. Plan mode,
@@ -161,7 +169,7 @@ function ComposerPermissionMenu({
                 key={mode}
                 icon={<ModeIcon className="h-4 w-4" />}
                 label={modeLabel(mode)}
-                description={t(`codex.descriptions.${mode}`, { defaultValue: '' }) || undefined}
+                description={modeDescription(mode)}
                 isSelected={mode === permissionMode}
                 onSelect={() => {
                   onSelectPermissionMode(mode);

@@ -362,20 +362,39 @@ export function readCodexProposedPlan(text: string): string | null {
     return null;
   }
 
-  const body = text
-    .replace(openingTag, '')
-    .replace(/(?:\r?\n)?[ \t]*<\/proposed_plan>\s*$/i, '')
-    .trim();
+  // The closing tag is cut off the end by position. A pattern with a leading
+  // `[ \t]*` would rescan every run of spaces from each of its positions.
+  const body = text.replace(openingTag, '').trimEnd();
+  const closingTag = '</proposed_plan>';
+  const plan = body.slice(-closingTag.length).toLowerCase() === closingTag
+    ? body.slice(0, -closingTag.length)
+    : body;
 
-  return body || null;
+  return plan.trim() || null;
 }
 
 /**
  * The block Codex appends to a reply that leaned on its memory files. It is
  * always the last thing in the message and is meant for programmatic parsing,
  * so it reads as raw XML when left in the prose.
+ *
+ * Located by its first opening tag and a closing tag at the very end, so many
+ * unclosed opening tags cost one pass rather than one pass each.
  */
-const CODEX_MEMORY_CITATION_BLOCK = /<oai-mem-citation>([\s\S]*?)<\/oai-mem-citation>\s*$/i;
+function readCodexMemoryCitationBlock(text: string): { index: number; content: string } | null {
+  const closingTag = '</oai-mem-citation>';
+  const trimmed = text.trimEnd();
+  if (trimmed.slice(-closingTag.length).toLowerCase() !== closingTag) {
+    return null;
+  }
+
+  const opening = /<oai-mem-citation>/i.exec(trimmed);
+  const contentEnd = trimmed.length - closingTag.length;
+  if (!opening || opening.index + opening[0].length > contentEnd) {
+    return null;
+  }
+  return { index: opening.index, content: trimmed.slice(opening.index + opening[0].length, contentEnd) };
+}
 
 /**
  * Lifts Codex's memory citations out of an assistant reply.
@@ -388,12 +407,15 @@ const CODEX_MEMORY_CITATION_BLOCK = /<oai-mem-citation>([\s\S]*?)<\/oai-mem-cita
  * Exported for tests.
  */
 export function readCodexMemoryCitations(text: string): { text: string; memoryCitations?: MemoryCitation[] } {
-  const block = CODEX_MEMORY_CITATION_BLOCK.exec(text);
+  const block = readCodexMemoryCitationBlock(text);
   if (!block) {
     return { text };
   }
 
-  const entries = /<citation_entries>([\s\S]*?)<\/citation_entries>/i.exec(block[1])?.[1] ?? '';
+  const opening = /<citation_entries>/i.exec(block.content);
+  const afterOpening = opening ? block.content.slice(opening.index + opening[0].length) : '';
+  const entriesEnd = afterOpening.search(/<\/citation_entries>/i);
+  const entries = entriesEnd === -1 ? '' : afterOpening.slice(0, entriesEnd);
   const memoryCitations: MemoryCitation[] = [];
   for (const line of entries.split('\n')) {
     const entry = line.trim();
@@ -476,50 +498,156 @@ function decodeJavaScriptStringLiteral(literal: string): string {
     .replace(/\\([\\'`])/g, '$1');
 }
 
-/**
- * Returns the source of the argument list of the call that opens at
- * `openParenIndex`, skipping over parens that appear inside string literals.
- *
- * A plain regex cannot be used here: shell commands routinely embed `(`/`)`
- * and quotes, so the argument object has to be found by balancing.
- */
-function readCallArguments(source: string, openParenIndex: number): string | null {
-  let depth = 0;
-  let quote: string | null = null;
+type CodexScriptCall = {
+  toolName: string;
+  /** The source between the call's parens; empty when they never close. */
+  argumentsStart: number;
+  argumentsEnd: number;
+};
 
-  for (let index = openParenIndex; index < source.length; index += 1) {
+type CodexScriptScan = {
+  calls: CodexScriptCall[];
+  /** Every string literal, quotes included, in source order. */
+  literals: Array<{ start: number; end: number }>;
+};
+
+/** Calls nested deeper than this inside other calls' arguments are not read. */
+const MAX_CODEX_CALL_DEPTH = 4;
+
+/** What a `/` after one of these can only be: the start of a regular expression. */
+const REGEX_PRECEDING_CHARACTERS = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';']);
+
+/**
+ * Finds the `tools.<name>(...)` calls of an exec script and its string literals
+ * in one pass.
+ *
+ * A plain pattern cannot be used here: shell commands and patches routinely
+ * embed parens, quotes and even call-like text, and only what the script itself
+ * would execute is a call. Text inside `${...}` of a template is code again.
+ */
+function scanCodexExecScript(source: string): CodexScriptScan {
+  const calls: CodexScriptCall[] = [];
+  const literals: CodexScriptScan['literals'] = [];
+  const callPattern = /tools\.([A-Za-z_0-9]+)\s*\(/y;
+
+  /** Open parens and braces, and the templates whose `${` the braces belong to. */
+  const open: Array<{ kind: 'paren' | 'brace' | 'template'; call?: CodexScriptCall; start: number }> = [];
+  let callDepth = 0;
+  let previous = '';
+  let index = 0;
+
+  /** Reads template text up to its closing backtick or the next `${`. */
+  const readTemplate = (templateStart: number) => {
+    while (index < source.length) {
+      const character = source[index];
+      if (character === '\\') {
+        index += 2;
+      } else if (character === '`') {
+        index += 1;
+        literals.push({ start: templateStart, end: index });
+        previous = '`';
+        return;
+      } else if (character === '$' && source[index + 1] === '{') {
+        index += 2;
+        open.push({ kind: 'template', start: templateStart });
+        previous = '{';
+        return;
+      } else {
+        index += 1;
+      }
+    }
+  };
+
+  while (index < source.length) {
     const character = source[index];
 
-    if (quote) {
-      if (character === '\\') {
-        index += 1;
-        continue;
-      }
-      if (character === quote) {
-        quote = null;
-      }
+    if (character === '/' && (source[index + 1] === '/' || source[index + 1] === '*')) {
+      const terminator = source[index + 1] === '/' ? '\n' : '*/';
+      const end = source.indexOf(terminator, index + 2);
+      index = end === -1 ? source.length : end + terminator.length;
       continue;
     }
 
-    if (character === '"' || character === "'" || character === '`') {
-      quote = character;
+    if (character === '"' || character === "'" || (character === '/' && REGEX_PRECEDING_CHARACTERS.has(previous))) {
+      const start = index;
+      let inClass = false;
+      let closed = false;
+      index += 1;
+      // None of these may span lines, so a quote the scan misread costs one line.
+      while (index < source.length && source[index] !== '\n') {
+        if (source[index] === '\\') {
+          index += 2;
+          continue;
+        }
+        if (character === '/' && source[index] === '[') {
+          inClass = true;
+        } else if (character === '/' && source[index] === ']') {
+          inClass = false;
+        } else if (source[index] === character && !inClass) {
+          closed = true;
+          break;
+        }
+        index += 1;
+      }
+      if (closed) {
+        index += 1;
+        if (character !== '/') {
+          literals.push({ start, end: index });
+        }
+      }
+      previous = character === '/' ? ')' : character;
       continue;
+    }
+
+    if (character === '`') {
+      const start = index;
+      index += 1;
+      readTemplate(start);
+      continue;
+    }
+
+    if (character === 't') {
+      callPattern.lastIndex = index;
+      const match = callPattern.exec(source);
+      if (match) {
+        index += match[0].length;
+        const call = { toolName: match[1], argumentsStart: index, argumentsEnd: index };
+        if (callDepth < MAX_CODEX_CALL_DEPTH) {
+          calls.push(call);
+        }
+        callDepth += 1;
+        open.push({ kind: 'paren', call, start: index });
+        previous = '(';
+        continue;
+      }
     }
 
     if (character === '(') {
-      depth += 1;
-      continue;
-    }
-
-    if (character === ')') {
-      depth -= 1;
-      if (depth === 0) {
-        return source.slice(openParenIndex + 1, index);
+      open.push({ kind: 'paren', start: index });
+    } else if (character === '{') {
+      open.push({ kind: 'brace', start: index });
+    } else if (character === ')' && open[open.length - 1]?.kind === 'paren') {
+      const closed = open.pop();
+      if (closed?.call) {
+        closed.call.argumentsEnd = index;
+        callDepth -= 1;
+      }
+    } else if (character === '}' && open.length > 0 && open[open.length - 1].kind !== 'paren') {
+      const closed = open.pop();
+      if (closed?.kind === 'template') {
+        index += 1;
+        readTemplate(closed.start);
+        continue;
       }
     }
+
+    if (!/\s/.test(character)) {
+      previous = character;
+    }
+    index += 1;
   }
 
-  return null;
+  return { calls, literals };
 }
 
 /** Reads `key: "value"` / `"key": "value"` out of an object-literal source. */
@@ -539,22 +667,23 @@ function readSearchQueries(objectSource: string): string[] {
 }
 
 /**
- * Finds the patch body an `apply_patch` call is given.
+ * Finds the patch body an `apply_patch` call is given and takes it out of
+ * `patchLiterals`, so no patch is ever read twice.
  *
  * The program almost always assigns it to a local first
  * (`const patch = "*** Begin Patch..."; tools.apply_patch(patch)`), so the
- * argument itself is usually an identifier. Scanning the whole script for the
- * literal that carries the patch header covers both forms.
+ * argument itself is usually an identifier. Falling back to the script's first
+ * patch no other call has taken covers both forms.
  */
-function readPatchLiteral(source: string): string | undefined {
-  const pattern = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/gs;
-  for (const match of source.matchAll(pattern)) {
-    const decoded = decodeJavaScriptStringLiteral(match[1]);
-    if (decoded.includes('*** Begin Patch')) {
-      return decoded;
-    }
-  }
-  return undefined;
+function takePatchLiteral(
+  patchLiterals: Array<{ start: number; end: number; patch: string }>,
+  call: CodexScriptCall,
+): string | undefined {
+  const inArguments = patchLiterals.findIndex(
+    (literal) => literal.start >= call.argumentsStart && literal.end <= call.argumentsEnd,
+  );
+  const [taken] = patchLiterals.splice(inArguments === -1 ? 0 : inArguments, 1);
+  return taken?.patch;
 }
 
 /**
@@ -575,6 +704,9 @@ function readPlanSteps(objectSource: string): CodexPlanTodo[] {
   return todos;
 }
 
+/** Array declarations looked at per script; real ones keep their commands in one or two. */
+const MAX_CODEX_ARRAY_DECLARATIONS = 50;
+
 /**
  * Recovers commands a script keeps in a local array and maps over, which is how
  * Codex batches several shell calls:
@@ -584,14 +716,28 @@ function readPlanSteps(objectSource: string): CodexPlanTodo[] {
  */
 function readMappedCommandCandidates(source: string): string[] {
   const commands: string[] = [];
-  const arrayPattern = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\[([\s\S]*?)\]\s*;/g;
+  const arrayOpening = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\[/g;
+  const arrayClosing = /\]\s*;/g;
   const stringPattern = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/gs;
+  // Each declaration is looked up in the whole script, so their number is bounded.
+  let remainingDeclarations = MAX_CODEX_ARRAY_DECLARATIONS;
 
-  for (const arrayMatch of source.matchAll(arrayPattern)) {
-    if (!new RegExp(`\\b${arrayMatch[1]}\\.map\\s*\\(`).test(source)) {
+  for (let opening = arrayOpening.exec(source); opening; opening = arrayOpening.exec(source)) {
+    remainingDeclarations -= 1;
+    arrayClosing.lastIndex = arrayOpening.lastIndex;
+    const closing = arrayClosing.exec(source);
+    if (!closing || remainingDeclarations < 0) {
+      break;
+    }
+
+    const body = source.slice(arrayOpening.lastIndex, closing.index);
+    arrayOpening.lastIndex = arrayClosing.lastIndex;
+    // `$` is valid in a name and special in a pattern.
+    const name = opening[1].replace(/\$/g, '\\$');
+    if (!new RegExp(`(?<![\\w$])${name}\\.map\\s*\\(`).test(source)) {
       continue;
     }
-    for (const stringMatch of arrayMatch[2].matchAll(stringPattern)) {
+    for (const stringMatch of body.matchAll(stringPattern)) {
       commands.push(decodeJavaScriptStringLiteral(stringMatch[1]));
     }
   }
@@ -613,16 +759,16 @@ export function parseCodexExecScript(input: unknown): CodexExecOperation[] {
   }
 
   const operations: CodexExecOperation[] = [];
-  const callPattern = /tools\.([A-Za-z_0-9]+)\s*\(/g;
+  const { calls, literals } = scanCodexExecScript(source);
+  /** Read out once, and only when the script patches anything. */
+  let patchLiterals: Array<{ start: number; end: number; patch: string }> | null = null;
   /** Filled in lazily, and only once, for shorthand-argument shell calls. */
   let mappedCommands: string[] | null = null;
 
-  for (const match of source.matchAll(callPattern)) {
-    const toolName = match[1];
-    const openParenIndex = match.index + match[0].length - 1;
-    const argumentSource = readCallArguments(source, openParenIndex) ?? '';
+  for (const call of calls) {
+    const argumentSource = source.slice(call.argumentsStart, call.argumentsEnd);
 
-    switch (toolName) {
+    switch (call.toolName) {
       case 'shell_command':
       case 'exec_command': {
         const command = readStringProperty(argumentSource, 'command')
@@ -649,7 +795,10 @@ export function parseCodexExecScript(input: unknown): CodexExecOperation[] {
         break;
       }
       case 'apply_patch': {
-        const patch = readPatchLiteral(argumentSource) ?? readPatchLiteral(source);
+        patchLiterals ??= literals
+          .map((literal) => ({ ...literal, patch: decodeJavaScriptStringLiteral(source.slice(literal.start, literal.end)) }))
+          .filter((literal) => literal.patch.includes('*** Begin Patch'));
+        const patch = takePatchLiteral(patchLiterals, call);
         if (patch) {
           operations.push({ kind: 'patch', patch });
         }
@@ -971,22 +1120,42 @@ type CodexSubagentRecord = {
   isComplete: boolean;
 };
 
+/**
+ * Reads the `Message Type:` / `Sender:` / `Payload:` header of an agent message.
+ * Each field is looked for after the previous one, so the text is read once.
+ */
+function readCodexSubagentHeader(text: string): { messageType: string; sender: string; payload: string } | null {
+  const fieldPatterns = [/Message Type:\s*([^\r\n]+)/gi, /Sender:\s*([^\r\n]+)/gi, /Payload:\s*\r?\n/gi];
+  const values: string[] = [];
+  let position = 0;
+  for (const pattern of fieldPatterns) {
+    pattern.lastIndex = position;
+    const match = pattern.exec(text);
+    if (!match) {
+      return null;
+    }
+    position = pattern.lastIndex;
+    values.push((match[1] ?? '').trim());
+  }
+  return { messageType: values[0], sender: values[1], payload: text.slice(position).trim() };
+}
+
 function parseCodexSubagentMessage(payload: AnyRecord): {
   author: string;
   messageType: string;
   result: string;
 } | null {
   const text = extractCodexTextContent(payload.content);
-  const header = /Message Type:\s*([^\r\n]+)[\s\S]*?Sender:\s*([^\r\n]+)[\s\S]*?Payload:\s*\r?\n([\s\S]*)/i.exec(text);
-  const author = readNonEmptyString(payload.author) || header?.[2]?.trim();
+  const header = readCodexSubagentHeader(text);
+  const author = readNonEmptyString(payload.author) || header?.sender;
   if (!author) {
     return null;
   }
 
   return {
     author,
-    messageType: header?.[1]?.trim().toUpperCase() || 'MESSAGE',
-    result: header?.[3]?.trim() || '',
+    messageType: header?.messageType.toUpperCase() || 'MESSAGE',
+    result: header?.payload || '',
   };
 }
 

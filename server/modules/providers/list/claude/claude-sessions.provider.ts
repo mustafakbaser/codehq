@@ -21,6 +21,7 @@ import type {
 import { parseFilesInputTag } from '@/shared/image-attachments.js';
 import { prepareTranscriptMessages, truncateNestedOutput } from '@/shared/message-unification.js';
 import {
+  extractTaggedContent,
   createNormalizedMessage,
   generateMessageId,
   isClaudeNonTurnMessageRow,
@@ -246,6 +247,22 @@ async function findClaudeSubagentTranscript(
 }
 
 /**
+ * Turns the `transcriptDir` a launch row names into the directory to read.
+ *
+ * The CLI writes a run to `<session>/subagents/workflows/<runId>` below the
+ * project folder. Only that tail is taken from the row, and it is placed below
+ * the folder of the transcript the row came from, so a row cannot name a
+ * directory anywhere else.
+ */
+function resolveWorkflowDirectory(projectDir: string, transcriptDir: string): string | null {
+  const tail = /([^/\\\0]+)[/\\]subagents[/\\]workflows[/\\]([^/\\\0]+)[/\\]?$/.exec(transcriptDir);
+  if (!tail || [tail[1], tail[2]].some((segment) => segment === '.' || segment === '..')) {
+    return null;
+  }
+  return path.join(projectDir, tail[1], 'subagents', 'workflows', tail[2]);
+}
+
+/**
  * Reads which agents a workflow run spawned and how far each got.
  *
  * The run appends one record per event to `<transcriptDir>/journal.jsonl`:
@@ -357,8 +374,7 @@ type ClaudeTaskNotification = {
 };
 
 function readTaggedValue(content: string, tagName: string): string {
-  const match = new RegExp(`<${tagName}>([\\s\\S]*?)<\\/${tagName}>`).exec(content);
-  return match ? match[1].trim() : '';
+  return extractTaggedContent(content, tagName)?.trim() ?? '';
 }
 
 /**
@@ -723,7 +739,9 @@ async function getSessionMessages(
     const agentIds = new Set<string>();
     for (const message of messages) {
       const agentId = message.toolUseResult?.agentId;
-      if (agentId) {
+      // The id becomes part of a file name; one that names another directory is
+      // not an id the CLI wrote.
+      if (agentId && !/[/\\\0]/.test(String(agentId))) {
         agentIds.add(String(agentId));
       }
     }
@@ -773,7 +791,8 @@ async function getSessionMessages(
         && transcriptDir
         && !workflowAgentsByDir.has(transcriptDir)
       ) {
-        workflowAgentsByDir.set(transcriptDir, await readWorkflowJournal(transcriptDir));
+        const journalDir = resolveWorkflowDirectory(projectDir, transcriptDir);
+        workflowAgentsByDir.set(transcriptDir, journalDir ? await readWorkflowJournal(journalDir) : []);
       }
     }
 
@@ -967,10 +986,11 @@ const INTERNAL_CONTENT_PREFIXES = [
 /**
  * Claude Code 2.1.282+ writes pasted text into the transcript already wrapped as
  * `<pasted_content id="ID">\nBODY\n</pasted_content id="ID">`. The closing tag
- * carries the id too, so a generic closing-tag stripper misses it.
+ * carries the id too, so a generic closing-tag stripper misses it. An id-less
+ * closing tag ends a wrapper of any id.
  */
-const PASTED_CONTENT =
-  /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content(?: id="\1")?>/g;
+const PASTED_CONTENT_OPENING = /<pasted_content id="([^"]*)">/g;
+const PASTED_CONTENT_CLOSING = /<\/pasted_content(?: id="([^"]*)")?>/g;
 
 /**
  * Replaces each well-formed `<pasted_content>` wrapper with its body so a user
@@ -978,29 +998,56 @@ const PASTED_CONTENT =
  * left untouched, and a message with no wrapper is returned unchanged.
  */
 function unwrapPastedContent(text: string): string {
-  let unwrapped = false;
-  const result = text.replace(PASTED_CONTENT, (_match, _id: string, body: string) => {
-    unwrapped = true;
-    return body;
-  });
+  // Closing tags are collected once, in order, so a message full of opening
+  // tags costs one pass and not one search per tag.
+  type ClosingTags = { positions: Array<{ start: number; end: number }>; next: number };
+  const closingTagsById = new Map<string | undefined, ClosingTags>();
+  for (const closing of text.matchAll(PASTED_CONTENT_CLOSING)) {
+    const tags = closingTagsById.get(closing[1]) ?? { positions: [], next: 0 };
+    tags.positions.push({ start: closing.index, end: closing.index + closing[0].length });
+    closingTagsById.set(closing[1], tags);
+  }
+  const nextClosing = (id: string | undefined, from: number) => {
+    const tags = closingTagsById.get(id);
+    while (tags && tags.positions[tags.next]?.start < from) {
+      tags.next += 1;
+    }
+    return tags?.positions[tags.next];
+  };
 
-  if (!unwrapped) return text;
-  return result.replace(/^[\r\n]+|[\r\n]+$/g, '');
+  let result = '';
+  let copiedUpTo = 0;
+  for (const opening of text.matchAll(PASTED_CONTENT_OPENING)) {
+    const bodyStart = opening.index + opening[0].length;
+    if (opening.index < copiedUpTo) {
+      continue;
+    }
+    const candidates = [nextClosing(opening[1], bodyStart), nextClosing(undefined, bodyStart)]
+      .filter((candidate) => candidate !== undefined)
+      .sort((left, right) => left.start - right.start);
+    if (candidates.length === 0) {
+      continue;
+    }
+    const body = text.slice(bodyStart, candidates[0].start).replace(/^\n/, '').replace(/\n$/, '');
+    result += text.slice(copiedUpTo, opening.index) + body;
+    copiedUpTo = candidates[0].end;
+  }
+
+  if (copiedUpTo === 0) return text;
+  return trimLineBreaks(result + text.slice(copiedUpTo));
+}
+
+/** Drops leading and trailing line breaks only; other whitespace is the user's. */
+function trimLineBreaks(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === '\n' || text[start] === '\r')) start += 1;
+  while (end > start && (text[end - 1] === '\n' || text[end - 1] === '\r')) end -= 1;
+  return text.slice(start, end);
 }
 
 function isInternalContent(content: string): boolean {
   return INTERNAL_CONTENT_PREFIXES.some((prefix) => content.startsWith(prefix));
-}
-
-/**
- * Claude wraps local slash-command metadata in lightweight XML-like tags inside
- * a plain string payload. We intentionally parse only the small tag surface we
- * care about instead of introducing a generic XML parser for untrusted history.
- */
-function extractTaggedContent(content: string, tagName: string): string | null {
-  const escapedTagName = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`<${escapedTagName}>([\\s\\S]*?)<\\/${escapedTagName}>`).exec(content);
-  return match ? match[1] : null;
 }
 
 type ClaudeLocalCommandPayload = {

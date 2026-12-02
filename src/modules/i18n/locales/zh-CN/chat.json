@@ -87,7 +87,9 @@
     "needsInput": "{{agent}} 需要你的输入",
     "dismiss": "拒绝",
     "alwaysAllow": "始终允许",
-    "alwaysAllowCovers": "“始终允许”适用于"
+    "alwaysAllowCovers": "“始终允许”适用于",
+    "toolInput": "工具输入",
+    "cannotRemember": "此命令只能允许一次。保存的规则仅适用于单个简单命令。"
   },
   "permissions": {
     "grant": "授予 {{tool}} 权限",
@@ -108,6 +110,18 @@
   "usageLimit": {
     "resetAt": "Claude 使用限制已达到。您的限制将在 **{{time}} {{timezone}}** - {{date}} 重置"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "在运行命令或更改文件之前，如果你的规则尚未允许，会在此处询问。"
+    },
+    "opencode": {
+      "default": "在运行命令或更改文件之前，如果你的规则尚未允许，会在此处询问。"
+    },
+    "cursor": {
+      "default": "由 Cursor CLI 自身的设置决定运行哪些命令；无法在此请求批准。",
+      "plan": "不跳过权限运行。由 Cursor CLI 自身的设置决定运行哪些命令。"
+    }
+  },
   "codex": {
     "permissionMode": "权限模式",
     "modes": {
@@ -118,7 +132,7 @@
       "plan": "计划模式"
     },
     "descriptions": {
-      "default": "只有受信任的命令（ls、cat、grep、git status 等）自动运行。其他命令将被跳过。可以写入工作区。",
+      "default": "在工作区沙箱内运行命令。Codex 决定何时需要批准；此非交互式集成无法批准请求。",
       "auto": "由模型分类器针对每次工具调用决定批准或拒绝。无需手动操作，但比无限制模式更安全——仍可能被拒绝。",
       "acceptEdits": "工作区内的所有命令自动运行。完全自动模式，具有沙盒执行功能。",
       "bypassPermissions": "完全的系统访问，无限制。所有命令自动运行，具有完整的磁盘和网络访问权限。请谨慎使用。",

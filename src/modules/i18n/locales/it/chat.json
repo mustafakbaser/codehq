@@ -84,7 +84,9 @@
     "needsInput": "{{agent}} ha bisogno di una tua risposta",
     "dismiss": "Rifiuta",
     "alwaysAllow": "Consenti sempre",
-    "alwaysAllowCovers": "\"Consenti sempre\" copre"
+    "alwaysAllowCovers": "\"Consenti sempre\" copre",
+    "toolInput": "Input dello strumento",
+    "cannotRemember": "Questo comando può essere consentito solo una volta. Una regola salvata copre un singolo comando semplice."
   },
   "permissions": {
     "grant": "Concedi permesso per {{tool}}",
@@ -105,6 +107,18 @@
   "usageLimit": {
     "resetAt": "Limite di utilizzo Claude raggiunto. Il tuo limite verrà ripristinato alle **{{time}} {{timezone}}** - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Chiede qui prima di eseguire comandi o modificare file che le tue regole non consentono già."
+    },
+    "opencode": {
+      "default": "Chiede qui prima di eseguire comandi o modificare file che le tue regole non consentono già."
+    },
+    "cursor": {
+      "default": "Le impostazioni della CLI di Cursor decidono quali comandi eseguire; qui non può chiedere l'approvazione.",
+      "plan": "Viene eseguito senza saltare i permessi. Le impostazioni della CLI di Cursor decidono quali comandi eseguire."
+    }
+  },
   "codex": {
     "permissionMode": "Modalità permessi",
     "modes": {
@@ -115,7 +129,7 @@
       "plan": "Modalità piano"
     },
     "descriptions": {
-      "default": "Solo i comandi attendibili (ls, cat, grep, git status, ecc.) vengono eseguiti automaticamente. Gli altri comandi vengono saltati. Può scrivere nell'area di lavoro.",
+      "default": "Esegue i comandi nella sandbox dello spazio di lavoro. Codex decide quando è necessaria l’approvazione; le richieste non possono essere approvate in questa integrazione non interattiva.",
       "auto": "Un classificatore basato su un modello decide a ogni chiamata di uno strumento se approvarla o negarla. Senza interventi, ma più sicura di Ignora permessi: i rifiuti possono comunque capitare.",
       "acceptEdits": "Tutti i comandi vengono eseguiti automaticamente nell'area di lavoro. Modalità completamente automatica con esecuzione sandboxed.",
       "bypassPermissions": "Accesso completo al sistema senza restrizioni. Tutti i comandi vengono eseguiti automaticamente con accesso completo a disco e rete. Usa con cautela.",

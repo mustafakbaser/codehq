@@ -8,6 +8,7 @@ import type {
   ProviderModelsDefinition,
 } from '@/shared/types.js';
 import {
+  extractTaggedContent,
   buildDefaultProviderCurrentActiveModel,
   isPlaceholderProviderModel,
   stripAnsiSequences,
@@ -326,12 +327,6 @@ export const extractClaudeEventModel = (event: ClaudeInitEvent, sessionId: strin
 
   const messageModel = event.message?.model?.trim();
   return messageModel && !isPlaceholderProviderModel(messageModel) ? messageModel : null;
-};
-
-const extractTaggedContent = (content: string, tagName: string): string | null => {
-  const escapedTagName = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`<${escapedTagName}>([\\s\\S]*?)<\\/${escapedTagName}>`).exec(content);
-  return match ? match[1] : null;
 };
 
 const extractClaudeModelFromTextContent = (content: string): string | null => {

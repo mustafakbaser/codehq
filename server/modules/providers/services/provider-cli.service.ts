@@ -1,3 +1,6 @@
+import os from 'node:os';
+import path from 'node:path';
+
 import spawn from 'cross-spawn';
 
 import { findUserCodexCli } from '@/modules/providers/list/codex/codex-cli.js';
@@ -239,7 +242,12 @@ function runUpdater(command: string, args: string[], options: RunUpdaterOptions)
       resolve({ ...result, output: toPlainOutput(output), timedOut });
     };
 
-    const child = spawn(command, args, {
+    // Package managers read configuration from the working directory up, so the
+    // updater starts in the home directory and not wherever the server was
+    // launched, which may be a project.
+    const isRelativePath = /[\\/]/.test(command) && !path.isAbsolute(command);
+    const child = spawn(isRelativePath ? path.resolve(command) : command, args, {
+      cwd: os.homedir(),
       env: { ...process.env, NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
