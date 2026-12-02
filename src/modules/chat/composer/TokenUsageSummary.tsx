@@ -107,7 +107,10 @@ function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
       ) : (
         <ContextGauge percent={contextPercent} />
       )}
-      <span className="font-medium text-foreground">{formatTokenCount(usedTokens)}</span>
+      {/* On a phone the gauge says enough; its width is what keeps the footer on one row. */}
+      <span className={cn('font-medium text-foreground', contextPercent !== null && 'hidden sm:inline')}>
+        {formatTokenCount(usedTokens)}
+      </span>
       <span className="hidden text-muted-foreground/70 sm:inline">
         {contextPercent === null ? t('chat:misc.tokensLabel', { count: usedTokens }) : `${contextPercent}%`}
       </span>
