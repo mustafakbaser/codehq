@@ -121,7 +121,13 @@
       "closePanel": "Close shortcuts panel",
       "openPanel": "Open shortcuts panel"
     },
-    "paste": "Paste"
+    "paste": "Paste",
+    "arrows": {
+      "up": "Arrow up",
+      "down": "Arrow down",
+      "left": "Arrow left",
+      "right": "Arrow right"
+    }
   },
   "mainTabs": {
     "label": "Settings",
@@ -342,8 +348,8 @@
     "bearerTokenEnvVar": "Bearer Token Environment Variable"
   },
   "saveStatus": {
-    "success": "Settings saved successfully!",
-    "error": "Failed to save settings",
+    "success": "Settings saved",
+    "error": "Settings not saved. Check your connection and try again.",
     "saving": "Saving..."
   },
   "footerActions": {

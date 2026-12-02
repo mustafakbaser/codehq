@@ -234,5 +234,9 @@
       "unavailable": "{{provider}} oturum kimliği bulunamadı",
       "copy": "{{provider}} oturum kimliğini kopyala"
     }
+  },
+  "projectOptions": {
+    "title": "Proje seçenekleri",
+    "titleFor": "{{name}} için proje seçenekleri"
   }
 }

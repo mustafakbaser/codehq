@@ -47,5 +47,8 @@
   "unsavedChanges": {
     "confirmClose": "Kaydedilmemiş değişikliklerin var. Bu dosya kapatılsın ve değişiklikler silinsin mi?",
     "indicator": "Kaydedilmemiş değişiklikler"
+  },
+  "editor": {
+    "label": "Kod düzenleyici"
   }
 }

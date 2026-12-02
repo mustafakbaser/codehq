@@ -105,7 +105,8 @@
     "untitledSession": "Adsız Oturum",
     "projectFiles": "Proje Dosyaları",
     "renameSessionHint": "{{title}} (yeniden adlandırmak için çift tıklayın)",
-    "renameSessionLabel": "Oturum başlığı"
+    "renameSessionLabel": "Oturum başlığı",
+    "openProjects": "Projeleri aç"
   },
   "fileTree": {
     "loading": "Dosyalar yükleniyor...",
@@ -306,7 +307,8 @@
       "settings": "Ayarlar",
       "updateAvailable": "Güncelleme mevcut",
       "closeSidebar": "Kenar çubuğunu kapat",
-      "resizeSidebar": "Kenar çubuğunu yeniden boyutlandır"
+      "resizeSidebar": "Kenar çubuğunu yeniden boyutlandır",
+      "sidebar": "Projeler ve oturumlar"
     },
     "startingUpdate": "Güncelleme başlatılıyor...",
     "updateStartedRestarting": "Güncelleme başladı. Sunucu, güncellemeyi uygulamak için yeniden başlıyor gibi görünüyor.",
