@@ -204,3 +204,59 @@ test('signing out while connected stops reporting a live connection', () => {
   assert.equal(lastStatus(), 'connecting');
   assert.equal(isConnected, false, 'isConnected no longer reports the closed socket as live');
 });
+
+const setVisibility = (state: DocumentVisibilityState) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+/**
+ * Timers are throttled or frozen while a tab is hidden or a phone is locked, so
+ * the retry delay alone left the chat offline for a while after coming back.
+ */
+test('coming back to the page or back online retries a dropped socket at once', () => {
+  for (const resume of [() => setVisibility('visible'), () => window.dispatchEvent(new Event('online'))]) {
+    FakeWebSocket.instances = [];
+    const view = renderProvider();
+    act(() => socket(0).serverOpens());
+    act(() => socket(0).serverDrops());
+
+    act(resume);
+    assert.equal(FakeWebSocket.instances.length, 2, 'retried without waiting');
+
+    // The retry it replaced must not open a second socket.
+    act(() => { vi.advanceTimersByTime(3000); });
+    assert.equal(FakeWebSocket.instances.length, 2);
+    view.unmount();
+  }
+});
+
+test('going hidden never starts a reconnect', () => {
+  renderProvider();
+  act(() => socket(0).serverDrops());
+  try {
+    act(() => setVisibility('hidden'));
+    assert.equal(FakeWebSocket.instances.length, 1);
+  } finally {
+    setVisibility('visible');
+  }
+});
+
+test('a drop reported after resuming skips the delay once, then falls back to it', () => {
+  renderProvider();
+  act(() => socket(0).serverOpens());
+
+  // Still reads as open: the device has not noticed the dead socket yet.
+  act(() => setVisibility('visible'));
+  assert.equal(FakeWebSocket.instances.length, 1, 'a live socket is left alone');
+
+  act(() => socket(0).serverDrops());
+  act(() => { vi.advanceTimersByTime(0); });
+  assert.equal(FakeWebSocket.instances.length, 2, 'the late drop is retried at once');
+
+  act(() => socket(1).serverDrops());
+  act(() => { vi.advanceTimersByTime(2999); });
+  assert.equal(FakeWebSocket.instances.length, 2, 'an unreachable server is not hammered');
+  act(() => { vi.advanceTimersByTime(1); });
+  assert.equal(FakeWebSocket.instances.length, 3);
+});

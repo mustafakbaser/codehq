@@ -39,6 +39,9 @@ type WebSocketContextType = {
   connectionStatus: ConnectionStatus;
 };
 
+/** Pause before retrying a dropped socket, so an unreachable server is not hammered. */
+const RECONNECT_DELAY_MS = 3000;
+
 const WebSocketContext = createContext<WebSocketContextType | null>(null);
 
 export const useWebSocket = () => {
@@ -75,6 +78,10 @@ const useWebSocketProviderState = (): WebSocketContextType => {
   // not read as a lost connection, or every page load would flash the indicator.
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Set when the page resumes while its socket still looks healthy. A suspended
+  // device reports the drop only after it wakes, and that one late close should
+  // reconnect at once instead of sitting out the retry delay.
+  const resumedRef = useRef(false);
   const { isLoading: isAuthLoading, token, user } = useAuth();
 
   const dispatch = useCallback((event: ServerEvent) => {
@@ -131,11 +138,15 @@ const useWebSocketProviderState = (): WebSocketContextType => {
         setConnectionStatus('disconnected');
         wsRef.current = null;
 
-        // Attempt to reconnect after 3 seconds
+        // Consumed by one close, so a server that stays unreachable after a
+        // resume is retried at once a single time and never in a tight loop.
+        const retryDelay = resumedRef.current ? 0 : RECONNECT_DELAY_MS;
+        resumedRef.current = false;
         reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null;
           if (unmountedRef.current) return; // Prevent reconnection if unmounted
           connect();
-        }, 3000);
+        }, retryDelay);
       };
 
       websocket.onerror = (error) => {
@@ -165,7 +176,9 @@ const useWebSocketProviderState = (): WebSocketContextType => {
       unmountedRef.current = true;
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
+      resumedRef.current = false;
       const activeSocket = wsRef.current;
       if (activeSocket) {
         // Prevent the intentionally closed, old-token socket from scheduling
@@ -184,6 +197,31 @@ const useWebSocketProviderState = (): WebSocketContextType => {
       setConnectionStatus('connecting');
     };
   }, [connect, isAuthLoading, user]); // reconnect after authentication or token refresh
+
+  // Background tabs and locked phones throttle timers, so a pending retry can be
+  // minutes late. Coming back to the page, or back online, retries right away.
+  useEffect(() => {
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden' || unmountedRef.current) return;
+
+      const pendingRetry = reconnectTimeoutRef.current;
+      if (pendingRetry === null) {
+        resumedRef.current = true;
+        return;
+      }
+
+      clearTimeout(pendingRetry);
+      reconnectTimeoutRef.current = null;
+      connect();
+    };
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleResume);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
+    };
+  }, [connect]);
 
   const sendMessage = useCallback((message: unknown) => {
     const socket = wsRef.current;
