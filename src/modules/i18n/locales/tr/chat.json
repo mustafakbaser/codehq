@@ -9,7 +9,9 @@
     "copied": "Mesaj kopyalandı",
     "selectFormat": "Kopyalama biçimini seç",
     "copyAsMarkdown": "Markdown olarak kopyala",
-    "copyAsText": "Metin olarak kopyala"
+    "copyAsText": "Metin olarak kopyala",
+    "markdownShort": "MD",
+    "textShort": "TXT"
   },
   "messageTypes": {
     "user": "S",
@@ -195,6 +197,13 @@
       "willRead": "{{provider}} bunu bir sonraki araç çağrısında okuyacak",
       "attachments_one": "{{count}} dosya eklendi",
       "attachments_other": "{{count}} dosya eklendi"
+    },
+    "attachmentRejected": {
+      "title_one": "{{count}} dosya eklenemedi",
+      "title_other": "{{count}} dosya eklenemedi",
+      "tooLarge": "{{maxSize}} MB sınırını aşıyor",
+      "tooMany": "{{maxCount}} dosya sınırını aşıyor",
+      "dismiss": "Kapat"
     }
   },
   "composer": {
@@ -210,6 +219,15 @@
       "title": "Önceki bir mesaj değiştiriliyor",
       "filesNotReverted": "zaten değiştirilen dosyalar geri alınmaz",
       "cancel": "İptal"
+    },
+    "commands": {
+      "help": "Claude Code yardım belgelerini göster",
+      "models": "Geçerli sağlayıcının modellerini görüntüle",
+      "clear": "Oturumun bağlamını temizle, geçmişini koru",
+      "cost": "Token kullanımını göster",
+      "memory": "CLAUDE.md bellek dosyasını düzenlemek için aç",
+      "config": "Ayarları ve yapılandırmayı aç",
+      "status": "Sistem durumunu ve sürüm bilgisini göster"
     }
   },
   "providerSelection": {
@@ -466,7 +484,13 @@
     "tokensLabel_one": "token",
     "tokensLabel_other": "token",
     "escClosesModal": "Esc pencereyi kapatır.",
-    "close": "Kapat"
+    "close": "Kapat",
+    "contextCleared": "Bağlam temizlendi",
+    "clearContext": "Bağlamı temizle",
+    "clearContextConfirm": "Bu oturumun bağlamı temizlensin mi? Konuşma burada kalır, ancak sonraki mesaj sıfırdan başlar.",
+    "clearContextEmpty": "Bağlam zaten temiz.",
+    "clearContextFailed": "Bağlam temizlenemedi: {{message}}",
+    "clearContextUnsupported": "Bu sağlayıcıda bağlam temizlenemiyor."
   },
   "modelLibrary": {
     "effortLevels": "Akıl yürütme seviyeleri",

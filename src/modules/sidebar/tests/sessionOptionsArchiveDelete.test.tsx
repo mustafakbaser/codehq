@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import type { TFunction } from 'i18next';
 import { test, vi } from 'vitest';
 
+import { i18n } from '@/modules/i18n';
 import SessionOptions from '@/modules/sidebar/SessionOptions';
 
 vi.mock('@/shared/api', () => ({
@@ -21,7 +22,7 @@ vi.mock('@/shared/api', () => ({
   },
 }));
 
-const t = ((key: string) => key) as TFunction;
+const t = i18n.getFixedT('en', 'sidebar') as TFunction;
 const noop = () => {};
 
 const optionsProps = (

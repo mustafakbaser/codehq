@@ -198,3 +198,31 @@ describe('locale bundles on disk match what i18n registers', () => {
     }
   });
 });
+
+/**
+ * Turkish is complete in every namespace and has to stay so: a string added in
+ * English only would otherwise show up as English in the middle of a Turkish
+ * screen.
+ */
+describe('Turkish covers every English string', () => {
+  const namespaces = fs.readdirSync(path.join(LOCALES_DIR, 'en')).map(name => path.basename(name, '.json'));
+  const read = (locale: string, namespace: string) => flatten(
+    JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, locale, `${namespace}.json`), 'utf8')),
+  );
+
+  test.each(namespaces)('%s is translated with its placeholders intact', namespace => {
+    const en = read('en', namespace);
+    const tr = read('tr', namespace);
+    expect(en.size).toBeGreaterThan(0);
+
+    const missing = [...en.keys()].filter(key => !tr.get(key)?.trim());
+    expect(missing, `missing Turkish keys: ${missing.join(', ')}`).toEqual([]);
+
+    // Once each: Turkish may need to repeat or merge a mention of the same value.
+    const distinct = (text: string) => [...new Set(placeholdersOf(text))].sort().join('|');
+    const drifted = [...en]
+      .filter(([key, english]) => distinct(english) !== distinct(tr.get(key) ?? ''))
+      .map(([key]) => key);
+    expect(drifted, `placeholder drift: ${drifted.join(', ')}`).toEqual([]);
+  });
+});

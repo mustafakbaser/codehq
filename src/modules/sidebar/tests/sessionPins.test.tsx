@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { beforeEach, test, vi } from 'vitest';
 
+import { i18n } from '@/modules/i18n';
 import type { Project, RecentConversationListItem, SessionRowActions, SidebarProjectListProps } from '@/shared/types';
 import { SessionPinsProvider } from '@/modules/sidebar/SessionPinsProvider';
 import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
@@ -25,7 +26,10 @@ vi.mock('@/modules/sidebar/hooks/useCompactSidebar', () => ({ useCompactSidebar:
 vi.mock('@/modules/sidebar/SidebarHeader', () => ({ default: () => null }));
 vi.mock('@/modules/sidebar/SidebarFooter', () => ({ default: () => null }));
 
-const t = ((key: string, fallback?: string | { defaultValue?: string }) =>
+const english = i18n.getFixedT('en', 'sidebar');
+const t = ((key: string, fallback?: string | { defaultValue?: string }) => key.startsWith('sessionOptions.')
+  ? english(key, fallback as { defaultValue: string })
+  :
   typeof fallback === 'string' ? fallback : fallback?.defaultValue ?? key) as TFunction;
 const noop = () => {};
 const EMPTY_PROJECTS: Project[] = [];

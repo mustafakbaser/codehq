@@ -25,7 +25,9 @@
     "tryDifferentSearch": "Try adjusting your search term",
     "runClaudeCli": "Run Claude CLI in a project directory to get started",
     "unreadSessions_one": "{{count}} session with new activity",
-    "unreadSessions_other": "{{count}} sessions with new activity"
+    "unreadSessions_other": "{{count}} sessions with new activity",
+    "sessionCount_one": "{{count}} session",
+    "sessionCount_other": "{{count}} sessions"
   },
   "app": {
     "title": "CloudCLI",
@@ -167,7 +169,8 @@
     "emptyDescription": "Your most recently updated conversations will appear here.",
     "loadFailed": "Could not load recent conversations",
     "loadMore": "Load older conversations",
-    "loadingMore": "Loading more..."
+    "loadingMore": "Loading more...",
+    "loading": "Loading recent conversations"
   },
   "deleteConfirmation": {
     "deleteProject": "Remove Project",
@@ -212,5 +215,25 @@
     "restoreAction": "Restore",
     "restore": "Restore session",
     "deletePermanently": "Delete permanently"
+  },
+  "sessionOptions": {
+    "title": "Session options",
+    "titleFor": "Session options for {{name}}",
+    "providerSession": "{{provider}} session",
+    "name": "Session name",
+    "rename": "Rename session",
+    "fork": "Fork session",
+    "forkDescription": "Continue from a copy, leaving this one untouched.",
+    "archive": "Archive session",
+    "delete": "Delete session",
+    "clickToRetry": "Click to try again.",
+    "tapToRetry": "Tap to try again.",
+    "sessionId": {
+      "loading": "Loading {{provider}} session ID…",
+      "copied": "{{provider}} session ID copied",
+      "copyFailed": "Couldn't copy {{provider}} session ID",
+      "unavailable": "{{provider}} session ID unavailable",
+      "copy": "Copy {{provider}} session ID"
+    }
   }
 }

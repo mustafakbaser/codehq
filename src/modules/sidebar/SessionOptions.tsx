@@ -70,7 +70,7 @@ export default function SessionOptions({
   const showRename = isEditing;
   const providerLabel = PROVIDER_LABELS[provider];
   const { copyState, copyLabel, setOptionsOpen, handleCopyAction, isCopyPending, CopyStateIcon } =
-    useProviderSessionIdCopy(sessionId, providerLabel);
+    useProviderSessionIdCopy(sessionId, providerLabel, t);
 
   // Read from the backend capability matrix rather than branching on the
   // provider id here; the request is cached module-side, so every row shares one.
@@ -148,8 +148,8 @@ export default function SessionOptions({
         <>
         <SessionPinButton sessionId={sessionId} sessionName={sessionName} t={t} />
         <ActionMenu
-          label="Session options"
-          ariaLabel={`Session options for ${sessionName}`}
+          label={t('sessionOptions.title')}
+          ariaLabel={t('sessionOptions.titleFor', { name: sessionName })}
           icon={MoreHorizontal}
           iconOnly
           portal
@@ -163,13 +163,13 @@ export default function SessionOptions({
               <p className="truncate text-xs font-medium text-foreground" title={sessionName}>
                 {sessionName}
               </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{providerLabel} session</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{t('sessionOptions.providerSession', { provider: providerLabel })}</p>
             </div>
           )}
           items={[
             ...(projectId !== null ? [{
               key: 'rename',
-              label: 'Rename session',
+              label: t('sessionOptions.rename'),
               icon: Edit2,
               onSelect: () => {
                 onStartEditingSession(projectId, sessionId, sessionName);
@@ -178,7 +178,7 @@ export default function SessionOptions({
             {
               key: 'copy',
               label: copyLabel,
-              description: copyState === 'error' ? 'Click to try again.' : undefined,
+              description: copyState === 'error' ? t('sessionOptions.clickToRetry') : undefined,
               icon: CopyStateIcon,
               loading: isCopyPending,
               closeOnSelect: false,
@@ -186,20 +186,20 @@ export default function SessionOptions({
             },
             ...(canFork && onFork ? [{
               key: 'fork',
-              label: 'Fork session',
-              description: 'Continue from a copy, leaving this one untouched.',
+              label: t('sessionOptions.fork'),
+              description: t('sessionOptions.forkDescription'),
               icon: GitBranch,
               onSelect: onFork,
             }] : []),
             ...(canDelete && !isProcessing ? [{
               key: 'archive',
-              label: 'Archive session',
+              label: t('sessionOptions.archive'),
               icon: Archive,
               showDividerBefore: true,
               onSelect: () => onArchiveSession(sessionId),
             }, {
               key: 'delete',
-              label: 'Delete session',
+              label: t('sessionOptions.delete'),
               icon: Trash2,
               isDanger: true,
               onSelect: () => onDeleteSession(sessionId, sessionName),

@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import type { TFunction } from 'i18next';
 import { test, vi } from 'vitest';
 
+import { i18n } from '@/modules/i18n';
 import SidebarProjectSessions from '@/modules/sidebar/SidebarProjectSessions';
 import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
 import type { SessionWithProvider } from '@/shared/types';
@@ -14,7 +15,11 @@ vi.mock('@/modules/sidebar/hooks/useCompactSidebar', () => ({ useCompactSidebar:
 vi.mock('@/shared/hooks/useProviderCapabilities', () => ({ useSessionForkingProviders: () => new Set(['claude', 'codex']) }));
 vi.mock('@/modules/sidebar/SessionOptions', () => ({ default: () => null }));
 
-const t = ((key: string, options?: { session?: string }) => options?.session ? `${key} ${options.session}` : key) as TFunction;
+const english = i18n.getFixedT('en', 'sidebar');
+const t = ((key: string, options?: { session?: string }) => {
+  if (key.startsWith('sessionOptions.')) return english(key, options);
+  return options?.session ? `${key} ${options.session}` : key;
+}) as TFunction;
 const noop = () => {};
 const root: SessionWithProvider = { id: 'root', summary: 'Original', __provider: 'claude' };
 const child: SessionWithProvider = { id: 'child', summary: 'Alternative', __provider: 'claude', forkedFromSessionId: 'root' };

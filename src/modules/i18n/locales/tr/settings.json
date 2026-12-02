@@ -120,7 +120,8 @@
     "handle": {
       "closePanel": "Kısayol panelini kapat",
       "openPanel": "Kısayol panelini aç"
-    }
+    },
+    "paste": "Yapıştır"
   },
   "mainTabs": {
     "label": "Ayarlar",
@@ -159,7 +160,10 @@
       "title": "Ses",
       "description": "Sohbet çalışması tamamlandığında kısa bir ton çal.",
       "enabled": "Etkin",
-      "test": "Sesi test et"
+      "test": "Sesi test et",
+      "speech": "Proje ve oturum adını söyle",
+      "speechHint": "Sesin ardından tarayıcı hangi oturum olduğunu söyler; böylece birçok oturum çalışırken nereye bakacağını bilirsin.",
+      "speechSample": "projem, giriş hatasını düzelt"
     },
     "events": {
       "title": "Etkinlik Türleri",

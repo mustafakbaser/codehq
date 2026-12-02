@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import type { TFunction } from 'i18next';
 import { test, vi } from 'vitest';
 
+import { i18n } from '@/modules/i18n';
 import SidebarSessionItem from '@/modules/sidebar/SidebarSessionItem';
 import type { LLMProvider, Project, SessionWithProvider } from '@/shared/types';
 
@@ -48,7 +49,7 @@ const SESSION: SessionWithProvider = {
   __provider: 'claude',
   __projectId: PROJECT.projectId,
 };
-const t = ((key: string) => key) as TFunction;
+const t = i18n.getFixedT('en', 'sidebar') as TFunction;
 const noop = () => {};
 
 const rowProps = (

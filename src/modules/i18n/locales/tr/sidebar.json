@@ -19,7 +19,9 @@
     "tryDifferentSearch": "Arama terimini değiştirmeyi dene",
     "runClaudeCli": "Başlamak için bir proje dizininde Claude CLI çalıştır",
     "unreadSessions_one": "{{count}} oturumda yeni etkinlik var",
-    "unreadSessions_other": "{{count}} oturumda yeni etkinlik var"
+    "unreadSessions_other": "{{count}} oturumda yeni etkinlik var",
+    "sessionCount_one": "{{count}} oturum",
+    "sessionCount_other": "{{count}} oturum"
   },
   "app": {
     "title": "CloudCLI",
@@ -61,7 +63,8 @@
     "clearSearch": "Aramayı temizle",
     "openCommandPalette": "Komut paletini aç",
     "attentionRequiredIndicator": "Oturum ilgi bekliyor",
-    "backgroundWorkIndicator": "Arka planda çalışan iş var"
+    "backgroundWorkIndicator": "Arka planda çalışan iş var",
+    "processingSessionIndicator": "Oturum çalışıyor"
   },
   "navigation": {
     "chat": "Sohbet",
@@ -148,7 +151,11 @@
     "matches_one": "{{count}} eşleşme",
     "matches_other": "{{count}} eşleşme",
     "projectsScanned_one": "{{count}} proje tarandı",
-    "projectsScanned_other": "{{count}} proje tarandı"
+    "projectsScanned_other": "{{count}} proje tarandı",
+    "runningTooltip": "Çalışan oturumlar",
+    "archiveOnlyTooltip": "Yalnızca arşiv",
+    "archivedPlaceholder": "Arşivlenen oturumlarda ara...",
+    "runningPlaceholder": "Çalışan oturumlarda ara..."
   },
   "recent": {
     "title": "Son konuşmalar",
@@ -156,7 +163,8 @@
     "emptyDescription": "En son güncellenen konuşmalarınız burada görünecek.",
     "loadFailed": "Son konuşmalar yüklenemedi",
     "loadMore": "Daha eski konuşmaları yükle",
-    "loadingMore": "Daha fazlası yükleniyor..."
+    "loadingMore": "Daha fazlası yükleniyor...",
+    "loading": "Son konuşmalar yükleniyor"
   },
   "deleteConfirmation": {
     "deleteProject": "Projeyi Kaldır",
@@ -181,5 +189,51 @@
     "archiveSessions_other": "{{count}} oturumu arşivle",
     "archiveSessionsNotice_one": "Arşivleme, oturumu etkin listeden çıkarır ancak geçmişini korur.",
     "archiveSessionsNotice_other": "Arşivleme, oturumları etkin listeden çıkarır ancak geçmişlerini korur."
+  },
+  "pinned": {
+    "title": "Sabitlenen oturumlar",
+    "pin": "Oturumu sabitle",
+    "unpin": "Sabitlemeyi kaldır",
+    "error": "Sabitlenen oturumlar yüklenemedi veya kaydedilemedi. Tekrar dene."
+  },
+  "running": {
+    "emptyTitle": "Çalışan oturum yok",
+    "noMatchingSessions": "Bu aramayla eşleşen çalışan oturum yok.",
+    "emptyDescription": "Bir sağlayıcı çalışırken etkin işler burada görünür.",
+    "title": "Şu an çalışıyor"
+  },
+  "archived": {
+    "loadingTitle": "Arşiv yükleniyor...",
+    "loadingDescription": "Sonradan geri yükleyebileceğin gizli çalışma alanları ve oturumlar getiriliyor.",
+    "noMatchingSessions": "Eşleşen arşiv öğesi yok",
+    "emptyTitle": "Arşiv boş",
+    "tryDifferentSearch": "Farklı bir arama terimi dene.",
+    "emptyDescription": "Etkin listeden gizlediğin çalışma alanları ve oturumlar burada görünür.",
+    "title": "Arşiv",
+    "restoreHint": "Öğeleri istediğin zaman geri yükle",
+    "restoreProject": "Çalışma alanını geri yükle",
+    "restoreAction": "Geri yükle",
+    "restore": "Oturumu geri yükle",
+    "deletePermanently": "Kalıcı olarak sil"
+  },
+  "sessionOptions": {
+    "title": "Oturum seçenekleri",
+    "titleFor": "{{name}} için oturum seçenekleri",
+    "providerSession": "{{provider}} oturumu",
+    "name": "Oturum adı",
+    "rename": "Oturumu yeniden adlandır",
+    "fork": "Oturumu çatalla",
+    "forkDescription": "Bunu değiştirmeden bir kopyadan devam et.",
+    "archive": "Oturumu arşivle",
+    "delete": "Oturumu sil",
+    "clickToRetry": "Yeniden denemek için tıkla.",
+    "tapToRetry": "Yeniden denemek için dokun.",
+    "sessionId": {
+      "loading": "{{provider}} oturum kimliği yükleniyor…",
+      "copied": "{{provider}} oturum kimliği kopyalandı",
+      "copyFailed": "{{provider}} oturum kimliği kopyalanamadı",
+      "unavailable": "{{provider}} oturum kimliği bulunamadı",
+      "copy": "{{provider}} oturum kimliğini kopyala"
+    }
   }
 }

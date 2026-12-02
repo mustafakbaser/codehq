@@ -115,7 +115,7 @@ function SidebarProjectItem({
   const isSelected = selectedProject?.projectId === project.projectId;
   const totalSessionCount = Number(project.sessionMeta?.total ?? sessions.length);
   const sessionCountDisplay = getSessionCountDisplay(project, sessions);
-  const sessionCountLabel = `${sessionCountDisplay} session${totalSessionCount === 1 ? '' : 's'}`;
+  const sessionCountLabel = t('projects.sessionCount', { count: totalSessionCount });
   const taskStatus = getTaskIndicatorStatus(project, mcpServerStatus);
   // An expanded project shows the marks on its rows, so only a collapsed one sums them up.
   const unreadCount = isExpanded ? 0 : sessions.filter(

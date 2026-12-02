@@ -37,9 +37,9 @@ type SidebarRecentConversationsProps = {
   t: TFunction;
 };
 
-function RecentConversationSkeleton() {
+function RecentConversationSkeleton({ t }: { t: TFunction }) {
   return (
-    <div className="space-y-1 px-1" aria-label="Loading recent conversations">
+    <div className="space-y-1 px-1" aria-label={t('recent.loading')}>
       {Array.from({ length: 8 }).map((_, index) => (
         <div key={index} className="flex items-center gap-2 rounded-lg px-2 py-2.5">
           <div className="h-7 w-7 animate-pulse rounded-md bg-muted" />
@@ -127,7 +127,7 @@ export default function SidebarRecentConversations({
     ? conversations
     : conversations.filter((conversation) => !pins.pinnedIds.has(conversation.sessionId));
   if (isLoading && conversations.length === 0) {
-    return <RecentConversationSkeleton />;
+    return <RecentConversationSkeleton t={t} />;
   }
 
   if (hasError && conversations.length === 0) {
