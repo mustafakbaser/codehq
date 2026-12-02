@@ -638,6 +638,11 @@ function ChatInterface({
               previous.filter((_, currentIndex) => currentIndex !== index),
             )
           }
+          onReplaceAttachment={(index, file) =>
+            setAttachedFiles((previous) =>
+              previous.map((current, currentIndex) => (currentIndex === index ? file : current)),
+            )
+          }
           attachmentRejections={attachmentRejections}
           onDismissAttachmentRejections={dismissAttachmentRejections}
           showFileDropdown={showFileDropdown}

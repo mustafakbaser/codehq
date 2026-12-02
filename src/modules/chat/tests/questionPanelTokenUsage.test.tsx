@@ -77,6 +77,7 @@ const props = (overrides: Partial<Props>): Props => ({
   onDeleteQueuedDraft: () => undefined,
   attachedFiles: [],
   onRemoveAttachment: () => undefined,
+  onReplaceAttachment: () => undefined,
   attachmentRejections: [],
   onDismissAttachmentRejections: () => {},
   showFileDropdown: false,

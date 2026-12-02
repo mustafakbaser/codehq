@@ -2030,3 +2030,16 @@ type TaskStatus =
 
 /** A TaskMaster task's priority; high, medium and low are the known values and the string fallback tolerates anything else TaskMaster emits. */
 type TaskPriority = 'high' | 'medium' | 'low' | string;
+
+// ---------------------------
+
+//----------------- IMAGE MARKUP ------------
+
+/** A position in image pixels; used by chat's image markup dialog and its drawing helpers. */
+export type MarkupPoint = { x: number; y: number };
+
+/** What a mark looks like; `redact` is an opaque block, the rest are outlines. */
+export type MarkTool = 'redact' | 'box' | 'arrow' | 'pen';
+
+/** One mark drawn on an image. Every tool but `pen` uses only the first and last point. */
+export type Mark = { tool: MarkTool; color: string; points: MarkupPoint[] };

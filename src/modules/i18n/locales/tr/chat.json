@@ -481,5 +481,41 @@
     "usage": "Bağlamın %{{percent}} kadarı dolu ({{used}} / {{total}})",
     "nearlyFull": "Bağlamın %{{percent}} kadarı doldu. Özetleyerek devam etmek için sıkıştır.",
     "compact": "Şimdi sıkıştır"
+  },
+  "imageMarkup": {
+    "title": "Görseli düzenle",
+    "edit": "{{name}} görselini düzenle",
+    "canvas": "{{name}}, çizmek için sürükle",
+    "cancel": "İptal",
+    "save": "Bitti",
+    "undo": "Geri al",
+    "redo": "Yinele",
+    "toolsLabel": "Araçlar",
+    "colorsLabel": "Renk",
+    "tools": {
+      "redact": "Karart",
+      "box": "Kutu",
+      "arrow": "Ok",
+      "pen": "Kalem",
+      "crop": "Kırp"
+    },
+    "colors": {
+      "red": "Kırmızı",
+      "amber": "Kehribar",
+      "green": "Yeşil",
+      "blue": "Mavi"
+    },
+    "hints": {
+      "redact": "Gizli bilgileri kapat. Kapatılan pikseller gönderilmeden önce silinir.",
+      "box": "Bir alanı çerçevelemek için sürükle.",
+      "arrow": "Göstermek istediğin yere doğru sürükle.",
+      "pen": "Serbestçe çiz.",
+      "crop": "Kalacak bölümü sürükleyerek seç."
+    },
+    "errors": {
+      "failed": "Düzenlenen görsel kaydedilemedi.",
+      "tooLarge": "Düzenlenen görsel çok büyük. Daha küçük bir alana kırp.",
+      "unreadable": "Bu görsel açılamıyor."
+    }
   }
 }

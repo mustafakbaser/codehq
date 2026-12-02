@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react';
-import { FileIcon, XIcon } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { FileIcon, PencilIcon, XIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
+import { isEditableImage } from '@/modules/chat/utils/imageMarkup';
 import { ImageLightbox } from '@/modules/chat/transcript/ChatMessageImages';
 
 type ComposerAttachmentProps = {
   file: File;
   onRemove: () => void;
+  /** Swaps the pending file for its edited copy. */
+  onReplace: (file: File) => void;
 };
+
+// Loaded on first use: most attachments are sent as they are.
+const ImageMarkupDialog = lazy(() => import('@/modules/chat/composer/ImageMarkupDialog'));
 
 const formatFileSize = (size: number) => {
   if (size < 1024) return `${size} B`;
@@ -18,9 +25,12 @@ const formatFileSize = (size: number) => {
  * Rendered by chat's ChatComposer for each pending attachment, showing its
  * thumbnail or file chip and remove control.
  */
-const ComposerAttachment = ({ file, onRemove }: ComposerAttachmentProps) => {
+const ComposerAttachment = ({ file, onRemove, onReplace }: ComposerAttachmentProps) => {
+  const { t } = useTranslation('chat');
   const [preview, setPreview] = useState<string | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
+  // Whether the markup editor is open over the page.
+  const [isEditing, setIsEditing] = useState(false);
   const isImage = file.type.startsWith('image/');
 
   useEffect(() => {
@@ -65,6 +75,29 @@ const ComposerAttachment = ({ file, onRemove }: ComposerAttachmentProps) => {
       >
         <XIcon className="h-3 w-3" aria-hidden />
       </button>
+      {isEditableImage(file) && (
+        <button
+          type="button"
+          onClick={() => setIsEditing(true)}
+          className="absolute bottom-1 left-1 rounded-full border border-border/40 bg-background/90 p-1.5 text-foreground shadow-sm backdrop-blur transition-opacity hover:bg-background focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+          aria-label={t('imageMarkup.edit', { name: file.name })}
+          title={t('imageMarkup.title')}
+        >
+          <PencilIcon className="h-3 w-3" aria-hidden />
+        </button>
+      )}
+      {isEditing && (
+        <Suspense fallback={null}>
+          <ImageMarkupDialog
+            file={file}
+            onClose={() => setIsEditing(false)}
+            onSave={(edited) => {
+              setIsEditing(false);
+              onReplace(edited);
+            }}
+          />
+        </Suspense>
+      )}
       {expanded && preview && (
         <ImageLightbox src={preview} alt={file.name} onClose={() => setExpanded(false)} />
       )}

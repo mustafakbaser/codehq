@@ -505,5 +505,41 @@
     "usage": "Context {{percent}}% full ({{used}} of {{total}})",
     "nearlyFull": "Context is {{percent}}% full. Compact it to keep going with a summary.",
     "compact": "Compact now"
+  },
+  "imageMarkup": {
+    "title": "Edit image",
+    "edit": "Edit {{name}}",
+    "canvas": "{{name}}, drag to draw",
+    "cancel": "Cancel",
+    "save": "Done",
+    "undo": "Undo",
+    "redo": "Redo",
+    "toolsLabel": "Tools",
+    "colorsLabel": "Color",
+    "tools": {
+      "redact": "Redact",
+      "box": "Box",
+      "arrow": "Arrow",
+      "pen": "Pen",
+      "crop": "Crop"
+    },
+    "colors": {
+      "red": "Red",
+      "amber": "Amber",
+      "green": "Green",
+      "blue": "Blue"
+    },
+    "hints": {
+      "redact": "Cover secrets. Covered pixels are removed before the image is sent.",
+      "box": "Drag to frame an area.",
+      "arrow": "Drag toward what you want to point at.",
+      "pen": "Draw freely.",
+      "crop": "Drag over the part to keep."
+    },
+    "errors": {
+      "failed": "Couldn't save the edited image.",
+      "tooLarge": "The edited image is too large. Crop it to a smaller area.",
+      "unreadable": "This image can't be opened."
+    }
   }
 }
