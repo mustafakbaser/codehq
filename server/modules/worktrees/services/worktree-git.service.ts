@@ -1,53 +1,48 @@
 // cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution (same choice as routes/git.js).
 import spawn from 'cross-spawn';
 
+import { createGitRunner } from '@/modules/git/index.js';
 import type { GitCommandResult, GitCommandRunner, WorktreePorcelainEntry } from '@/shared/types.js';
 import { AppError, normalizeProjectPath } from '@/shared/utils.js';
 
+const runGit = createGitRunner(spawn);
+
+/** Commands that only inspect; they run for a panel that is merely open. */
+function isInspection(args: string[]): boolean {
+  const [subcommand, action] = args;
+  return subcommand === 'status' || subcommand === 'diff' || subcommand === 'log'
+    || subcommand === 'rev-list' || subcommand === 'rev-parse'
+    || (subcommand === 'worktree' && action === 'list')
+    || (subcommand === 'branch' && action === '--list');
+}
+
 /**
- * Default `GitCommandRunner`: spawns `git <args>` in `cwd` and captures output.
+ * Default `GitCommandRunner`: runs `git <args>` in `cwd` and captures output.
  * Rejects with an `AppError` carrying git's stderr when the command fails, so
  * callers (and ultimately the API client) see the real git diagnostic.
  */
-export function runGitCommand(args: string[], cwd: string): Promise<GitCommandResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd, shell: false });
-
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout?.on('data', (data: Buffer) => {
-      stdout += data.toString();
+export async function runGitCommand(args: string[], cwd: string): Promise<GitCommandResult> {
+  try {
+    const { stdout, stderr } = await runGit(args, { cwd, mode: isInspection(args) ? 'read' : 'user' });
+    return { stdout, stderr };
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    const failure = error as Error & { code?: unknown; stdout?: string; stderr?: string };
+    // A command that ran and failed has an exit code (null after a signal) and its output.
+    if (failure.stderr === undefined) {
+      throw new AppError(`Failed to run git: ${failure.message}`, {
+        code: 'GIT_SPAWN_FAILED',
+        statusCode: 500,
+      });
+    }
+    throw new AppError(`git ${args.join(' ')} failed`, {
+      code: 'GIT_COMMAND_FAILED',
+      statusCode: 500,
+      details: (failure.stderr || failure.stdout || '').trim(),
     });
-
-    child.stderr?.on('data', (data: Buffer) => {
-      stderr += data.toString();
-    });
-
-    child.on('error', (error) => {
-      reject(
-        new AppError(`Failed to run git: ${error.message}`, {
-          code: 'GIT_SPAWN_FAILED',
-          statusCode: 500,
-        }),
-      );
-    });
-
-    child.on('close', (code) => {
-      if (code === 0) {
-        resolve({ stdout, stderr });
-        return;
-      }
-
-      reject(
-        new AppError(`git ${args.join(' ')} failed`, {
-          code: 'GIT_COMMAND_FAILED',
-          statusCode: 500,
-          details: (stderr || stdout).trim(),
-        }),
-      );
-    });
-  });
+  }
 }
 
 /**
@@ -65,6 +60,7 @@ export function validateWorktreeBranchName(branch: string): string {
     trimmed.endsWith('.') ||
     trimmed === '.' ||
     trimmed === '..' ||
+    trimmed === 'HEAD' ||
     trimmed.includes('..') ||
     trimmed.includes('//') ||
     components.some((component) =>
@@ -80,10 +76,11 @@ export function validateWorktreeBranchName(branch: string): string {
 }
 
 /**
- * Parses `git worktree list --porcelain` output. Entries are separated by blank
- * lines; the first entry is always the main worktree. Paths come back with
- * forward slashes even on Windows, so they are normalized here for stable
- * comparisons against DB-stored project paths.
+ * Parses `git worktree list --porcelain` output, with or without `-z`. Entries
+ * are separated by an empty line; the first entry is always the main worktree.
+ * With `-z` a line ends with NUL, so a path that contains a newline stays one
+ * path. Paths come back with forward slashes even on Windows, so they are
+ * normalized here for stable comparisons against DB-stored project paths.
  */
 export function parseWorktreeListPorcelain(output: string): WorktreePorcelainEntry[] {
   const entries: WorktreePorcelainEntry[] = [];
@@ -96,8 +93,9 @@ export function parseWorktreeListPorcelain(output: string): WorktreePorcelainEnt
     }
   };
 
-  for (const rawLine of output.split('\n')) {
-    const line = rawLine.trimEnd();
+  const isNulTerminated = output.includes('\0');
+  for (const rawLine of output.split(isNulTerminated ? '\0' : '\n')) {
+    const line = isNulTerminated ? rawLine : rawLine.trimEnd();
     if (!line) {
       flush();
       continue;
@@ -147,16 +145,25 @@ export async function listWorktreePorcelainEntries(
   projectPath: string,
   runGit: GitCommandRunner,
 ): Promise<WorktreePorcelainEntry[]> {
+  const notARepository = (error: unknown) => new AppError('Not a git repository', {
+    code: 'NOT_A_GIT_REPOSITORY',
+    statusCode: 400,
+    details: error instanceof AppError ? error.details : String(error),
+  });
+
   let output: string;
   try {
-    const result = await runGit(['worktree', 'list', '--porcelain'], projectPath);
-    output = result.stdout;
+    ({ stdout: output } = await runGit(['worktree', 'list', '--porcelain', '-z'], projectPath));
   } catch (error) {
-    throw new AppError('Not a git repository', {
-      code: 'NOT_A_GIT_REPOSITORY',
-      statusCode: 400,
-      details: error instanceof AppError ? error.details : String(error),
-    });
+    // git older than 2.36 answers an unknown `-z` with its usage text.
+    if (!(error instanceof AppError) || !/usage: git worktree/.test(String(error.details))) {
+      throw notARepository(error);
+    }
+    try {
+      ({ stdout: output } = await runGit(['worktree', 'list', '--porcelain'], projectPath));
+    } catch (fallbackError) {
+      throw notARepository(fallbackError);
+    }
   }
 
   const entries = parseWorktreeListPorcelain(output);
@@ -204,4 +211,17 @@ export async function countChangedFiles(
 ): Promise<number> {
   const { stdout } = await runGit(['status', '--porcelain'], worktreePath);
   return stdout.split('\n').filter((line) => line.trim().length > 0).length;
+}
+
+/**
+ * Whether `branch` is a local branch. Used by the create workflow, which must
+ * name local branches by their full ref.
+ */
+export async function localBranchExists(
+  repositoryRoot: string,
+  branch: string,
+  runGit: GitCommandRunner,
+): Promise<boolean> {
+  const { stdout } = await runGit(['branch', '--list', '--format=%(refname)', branch], repositoryRoot);
+  return stdout.split('\n').some((line) => line.trim() === `refs/heads/${branch}`);
 }

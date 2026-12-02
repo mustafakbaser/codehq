@@ -58,7 +58,7 @@ export async function removeWorktree(
   let branchDeleted = false;
   if (input.deleteBranch && entry.branch) {
     try {
-      await runGit(['branch', '-D', entry.branch], repositoryRoot);
+      await runGit(['branch', '-D', '--', entry.branch], repositoryRoot);
       branchDeleted = true;
     } catch {
       // Branch deletion is best-effort cleanup — the worktree itself is gone,

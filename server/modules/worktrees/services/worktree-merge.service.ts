@@ -66,6 +66,15 @@ export async function mergeWorktree(
     });
   }
 
+  // The commit, not the branch's short name: a tag of the same name would win.
+  const sourceCommit = entry.headSha;
+  if (!sourceCommit || /^0+$/.test(sourceCommit)) {
+    throw new AppError('Worktree branch has no commits to merge', {
+      code: 'WORKTREE_NO_COMMITS',
+      statusCode: 400,
+    });
+  }
+
   const sourceChangedCount = await countChangedFiles(entry.path, runGit);
   if (sourceChangedCount > 0) {
     throw new AppError(
@@ -89,10 +98,10 @@ export async function mergeWorktree(
 
   try {
     if (squash) {
-      await runGit(['merge', '--squash', entry.branch], repositoryRoot);
+      await runGit(['merge', '--squash', sourceCommit], repositoryRoot);
       await runGit(['commit', '-m', message], repositoryRoot);
     } else {
-      await runGit(['merge', '--no-ff', entry.branch, '-m', message], repositoryRoot);
+      await runGit(['merge', '--no-ff', '-m', message, sourceCommit], repositoryRoot);
     }
   } catch (error) {
     const conflictedFiles = await readConflictedFiles(repositoryRoot, runGit);
@@ -134,6 +143,17 @@ export async function mergeWorktree(
   let cleanupError: string | null = null;
   if (input.removeAfterMerge) {
     try {
+      // Removal deletes the branch without asking whether it is merged.
+      const { stdout: branchTip } = await runGit(
+        ['rev-parse', '--verify', '--quiet', `refs/heads/${entry.branch}`],
+        repositoryRoot,
+      );
+      if (branchTip.trim() !== sourceCommit) {
+        throw new AppError(`Branch '${entry.branch}' changed during the merge and was kept`, {
+          code: 'WORKTREE_BRANCH_CHANGED',
+          statusCode: 409,
+        });
+      }
       removedWorktree = await removeWorktree(
         {
           projectPath: repositoryRoot,

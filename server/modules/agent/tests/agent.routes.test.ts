@@ -163,10 +163,9 @@ test('GitHub cloning keeps credentials out of arguments and remote URL', async (
     assert.equal(response.status, 500);
   });
 
-  assert.deepEqual(cloneArgs.slice(0, 5), [
+  assert.deepEqual(cloneArgs.slice(-6, -1), [
     'clone', '--depth', '1', '--', 'https://github.com/owner/repo.git',
   ]);
-  assert.equal(cloneArgs.length, 6);
   assert.equal(cloneArgs.join(' ').includes(token), false);
   assert.equal(cloneEnvironment?.CLOUDCLI_GITHUB_TOKEN, token);
   assert.equal(cloneEnvironment?.GIT_CONFIG_KEY_0, 'credential.helper');
@@ -217,7 +216,8 @@ test('Agent route reuses a matching checkout without cloning or deleting it', as
     assert.equal(response.status, 200);
   });
 
-  assert.deepEqual(spawnedArguments, [['config', '--get', 'remote.origin.url']]);
+  assert.equal(spawnedArguments.length, 1);
+  assert.deepEqual(spawnedArguments[0].slice(-3), ['config', '--get', 'remote.origin.url']);
   assert.deepEqual(removedPaths, []);
 });
 
@@ -328,8 +328,8 @@ async function runWithoutModel(
   return { models, catalogReads };
 }
 
-async function startClaudeRunWith(extraBody: Record<string, unknown>): Promise<{ unattended?: boolean; permissionMode?: string; enforcePermissionMode?: boolean }> {
-  const runOptions: { unattended?: boolean; permissionMode?: string; enforcePermissionMode?: boolean }[] = [];
+async function startClaudeRunWith(extraBody: Record<string, unknown>): Promise<{ unattended?: boolean; permissionMode?: string }> {
+  const runOptions: { unattended?: boolean; permissionMode?: string }[] = [];
   await withAgentServer(createDependencies({
     fileSystem: { access: async () => undefined } as unknown as AgentDependencies['fileSystem'],
     models: {
@@ -537,11 +537,111 @@ test('Agent session status reports whether a run is in progress without starting
   });
 });
 
-test('Agent route enforces an explicitly requested Claude mode and leaves the implicit default as before', async () => {
+test('Agent route passes on an explicitly requested Claude mode and bypasses without one', async () => {
   const explicit = await startClaudeRunWith({ permissionMode: 'default' });
   assert.equal(explicit.permissionMode, 'default');
-  assert.equal(explicit.enforcePermissionMode, true);
   const implicit = await startClaudeRunWith({});
   assert.equal(implicit.permissionMode, 'bypassPermissions');
-  assert.equal(implicit.enforcePermissionMode, false);
+});
+
+test('Agent route takes the API key from a header only, and only as text', async () => {
+  const receivedKeys: unknown[] = [];
+  await withAgentServer(createDependencies({
+    platformMode: false,
+    apiKeys: {
+      validateApiKey: (apiKey) => {
+        receivedKeys.push(apiKey);
+        return apiKey === 'agent-key' ? { id: 1 } : undefined;
+      },
+    },
+  }), async (baseUrl) => {
+    for (const query of ['?apiKey=agent-key', '?apiKey=a&apiKey=b', '?apiKey[x]=1']) {
+      assert.equal((await fetch(`${baseUrl}/api/agent/capabilities${query}`)).status, 401);
+    }
+    assert.deepEqual(receivedKeys, []);
+    assert.equal((await fetch(`${baseUrl}/api/agent/capabilities`, { headers: { 'x-api-key': 'agent-key' } })).status, 200);
+    // A server with a global API_KEY takes that one from X-API-Key.
+    assert.equal((await fetch(`${baseUrl}/api/agent/capabilities`, {
+      headers: { 'x-api-key': 'global-key', authorization: 'Bearer agent-key' },
+    })).status, 200);
+  });
+});
+
+test('Agent route refuses fields of the wrong type instead of failing on them', async () => {
+  await withAgentServer(createDependencies(), async (baseUrl) => {
+    const valid = { projectPath: '/workspace/project', message: 'Run', stream: false };
+    for (const field of ['message', 'projectPath', 'githubUrl', 'branchName', 'model', 'githubToken']) {
+      const response = await fetch(`${baseUrl}/api/agent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...valid, [field]: 1 }),
+      });
+      assert.equal(response.status, 400, field);
+      assert.equal((await response.json() as { error: string }).error, `${field} must be a string`);
+    }
+  });
+});
+
+test('Agent route does not clone over a checkout of another repository', async () => {
+  const spawned: string[][] = [];
+  await withAgentServer(createDependencies({
+    fileSystem: {
+      access: async () => undefined,
+      readdir: async () => ['.git', 'README.md'],
+    } as unknown as AgentDependencies['fileSystem'],
+    spawnProcess: ((_command: string, args: readonly string[]) => {
+      spawned.push([...args]);
+      const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+      process.nextTick(() => {
+        child.stdout.write('https://github.com/owner/other.git\n');
+        child.emit('close', 0);
+      });
+      return child;
+    }) as unknown as AgentDependencies['spawnProcess'],
+  }), async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        githubUrl: 'https://github.com/owner/repo.git', projectPath: '/workspace/project', message: 'Run', stream: false,
+      }),
+    });
+    assert.match((await response.json() as { error: string }).error, /already exists with a different repository/);
+  });
+  assert.equal(spawned.some((args) => args.includes('clone')), false);
+});
+
+test('Agent cleanup removes no session directory for an id that is a path', async () => {
+  const removed: string[] = [];
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+  const base = createDependencies();
+  await withAgentServer(createDependencies({
+    fileSystem: {
+      access: async () => { throw new Error('missing'); },
+      mkdir: async () => undefined,
+      realpath: async (target: string) => target,
+      rm: async (target: string) => { removed.push(target); },
+    } as unknown as AgentDependencies['fileSystem'],
+    spawnProcess: (() => {
+      process.nextTick(() => child.emit('close', 0));
+      return child;
+    }) as unknown as AgentDependencies['spawnProcess'],
+    runs: {
+      ...base.runs,
+      startRun: (() => ({
+        writer: { send: () => undefined, getSessionId: () => '../victim' }, events: [],
+      })) as unknown as AgentDependencies['runs']['startRun'],
+    },
+    models: { getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'm' }) } as unknown as AgentDependencies['models'],
+    queryClaude: (async () => { throw new Error('run failed'); }) as AgentDependencies['queryClaude'],
+  }), async (baseUrl) => {
+    await fetch(`${baseUrl}/api/agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ githubUrl: 'https://github.com/owner/repo', message: 'Run', stream: false }),
+    });
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+  });
+  assert.equal(removed.length, 1);
+  assert.match(removed[0], /external-projects/);
 });

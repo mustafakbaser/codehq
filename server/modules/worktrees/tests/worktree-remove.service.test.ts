@@ -96,7 +96,7 @@ test('removeWorktree removes a clean worktree and deletes its branch', async () 
 
   const branchDeleteCall = calls.find((call) => call.args[0] === 'branch' && call.args[1] === '-D');
   assert.ok(branchDeleteCall, 'expected the branch to be deleted');
-  assert.equal(branchDeleteCall.args[2], 'feature/login');
+  assert.deepEqual(branchDeleteCall.args, ['branch', '-D', '--', 'feature/login']);
 });
 
 test('removeWorktree rejects a dirty worktree unless forced', async () => {

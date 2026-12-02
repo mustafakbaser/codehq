@@ -59,7 +59,7 @@ async function countAheadBehind(
 
   try {
     const { stdout } = await runGit(
-      ['rev-list', '--left-right', '--count', `${baseBranch}...${branch}`],
+      ['rev-list', '--left-right', '--count', `refs/heads/${baseBranch}...refs/heads/${branch}`],
       repositoryRoot,
     );
     const [behindRaw, aheadRaw] = stdout.trim().split(/\s+/);
