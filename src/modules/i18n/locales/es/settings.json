@@ -907,11 +907,6 @@
     "configCwd": "Directorio",
     "configEnvVars": "Variables"
   },
-  "mcpTeamCard": {
-    "title": "Configuraciones MCP del equipo",
-    "description": "Comparte la configuración de los servidores MCP con tu equipo. Todos se mantienen sincronizados.",
-    "proLink": "Disponible con CloudCLI Pro"
-  },
   "mcpServersAddErrors": {
     "loadFailedProvider": "No se pudieron cargar los servidores MCP de {{provider}}",
     "deleteFailed": "No se pudo eliminar el servidor MCP",
@@ -927,15 +922,6 @@
     "tagline": "Interfaz de código abierto para asistentes de programación con IA",
     "starOnGitHub": "Dar estrella en GitHub",
     "docs": "Docs",
-    "hostedTitle": "Prueba CloudCLI Hosted",
-    "hostedDescription": "Colaboración en equipo, configuraciones MCP compartidas, sincronización de ajustes entre entornos e infraestructura gestionada.",
-    "learnMore": "Más información",
-    "proFeaturesTitle": "Funciones de CloudCLI Pro",
-    "syncSettingsTitle": "Sincronizar ajustes",
-    "syncSettingsDescription": "Mantén tus preferencias, configuraciones MCP y el tema sincronizados en todos tus entornos.",
-    "teamManagementTitle": "Gestión del equipo",
-    "teamManagementDescription": "Varios usuarios, acceso por roles y proyectos compartidos para tu equipo.",
-    "licensed": "Con licencia AGPL-3.0",
-    "proCta": "Disponible con CloudCLI Pro"
+    "licensed": "Con licencia AGPL-3.0"
   }
 }

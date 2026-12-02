@@ -922,11 +922,6 @@
     "configCwd": "Çalışma dizini",
     "configEnvVars": "Ortam değişkenleri"
   },
-  "mcpTeamCard": {
-    "title": "Ekip MCP Ayarları",
-    "description": "MCP sunucu ayarlarını ekibinizle paylaşın. Herkes otomatik olarak eşitlenir.",
-    "proLink": "CloudCLI Pro ile kullanılabilir"
-  },
   "mcpServersAddErrors": {
     "loadFailedProvider": "{{provider}} MCP sunucuları yüklenemedi",
     "deleteFailed": "MCP sunucusu silinemedi",
@@ -942,16 +937,7 @@
     "tagline": "Açık kaynaklı yapay zekâ kodlama asistanı arayüzü",
     "starOnGitHub": "GitHub'da yıldız ver",
     "docs": "Belgeler",
-    "hostedTitle": "CloudCLI Hosted'ı deneyin",
-    "hostedDescription": "Ekip çalışması, paylaşılan MCP ayarları, ortamlar arası ayar eşitleme ve yönetilen altyapı.",
-    "learnMore": "Daha fazla bilgi",
-    "proFeaturesTitle": "CloudCLI Pro Özellikleri",
-    "syncSettingsTitle": "Ayar Eşitleme",
-    "syncSettingsDescription": "Tercihlerinizi, MCP ayarlarınızı ve temanızı tüm ortamlarınızda eşit tutun.",
-    "teamManagementTitle": "Ekip Yönetimi",
-    "teamManagementDescription": "Ekibiniz için birden fazla kullanıcı, rol tabanlı erişim ve paylaşılan projeler.",
     "licensed": "AGPL-3.0 lisanslıdır",
-    "proCta": "CloudCLI Pro ile kullanılabilir",
     "basedOn": "{{name}} temel alınarak geliştirildi"
   }
 }

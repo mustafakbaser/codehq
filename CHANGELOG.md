@@ -23,6 +23,7 @@ First release under the name CodeHQ, based on CloudCLI UI 1.37.11 plus the chang
 ### Breaking Changes
 
 * The command is `codehq` instead of `cloudcli`, and the package is not published to npm.
+* The promotion of CloudCLI's hosted and paid offers, and the links to its Discord server, are gone.
 * The version restarts at 1.0.0. Data in `~/.cloudcli` and `CLOUDCLI_*` variables keep working.
 
 ### Database

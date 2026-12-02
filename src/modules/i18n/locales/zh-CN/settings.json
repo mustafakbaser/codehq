@@ -916,11 +916,6 @@
     "configCwd": "工作目录",
     "configEnvVars": "环境变量"
   },
-  "mcpTeamCard": {
-    "title": "团队 MCP 配置",
-    "description": "与团队共享 MCP 服务器配置，所有成员的配置都会自动同步。",
-    "proLink": "CloudCLI Pro 专享"
-  },
   "mcpServersAddErrors": {
     "loadFailedProvider": "加载 {{provider}} MCP 服务器失败",
     "deleteFailed": "删除 MCP 服务器失败",
@@ -936,15 +931,6 @@
     "tagline": "开源 AI 编程助手界面",
     "starOnGitHub": "在 GitHub 上点亮 Star",
     "docs": "文档",
-    "hostedTitle": "试用 CloudCLI 托管版",
-    "hostedDescription": "团队协作、共享 MCP 配置、跨环境设置同步，以及托管基础设施。",
-    "learnMore": "了解更多",
-    "proFeaturesTitle": "CloudCLI Pro 功能",
-    "syncSettingsTitle": "设置同步",
-    "syncSettingsDescription": "在所有环境中同步您的偏好设置、MCP 配置和主题。",
-    "teamManagementTitle": "团队管理",
-    "teamManagementDescription": "为团队提供多用户支持、基于角色的访问控制和共享项目。",
-    "licensed": "采用 AGPL-3.0 许可证",
-    "proCta": "CloudCLI Pro 专享"
+    "licensed": "采用 AGPL-3.0 许可证"
   }
 }
