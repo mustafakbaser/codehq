@@ -2,6 +2,14 @@
 
 All notable changes to CodeHQ are documented in this file. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Maintenance
+
+* **ci:** drop the workflows that post to Discord and push to the original's Docker Hub, and start no build automatically
+* **update:** show CodeHQ's own repository instead of the original's npm package
+* **desktop:** download the server from CodeHQ's releases
+
 ## 1.1.0 (2026-12-02)
 
 ### Improvements

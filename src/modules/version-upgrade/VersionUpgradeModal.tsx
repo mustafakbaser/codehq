@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
 
 import { api } from "@/shared/api";
+import { GITHUB_REPO_NAME, GITHUB_REPO_URL } from "@/shared/constants";
 import type { ReleaseInfo,InstallMode } from "@/shared/types";
 import { copyTextToClipboard,IS_PLATFORM } from "@/shared/utils";
 
@@ -29,7 +30,7 @@ export function VersionUpgradeModal({
 }: VersionUpgradeModalProps) {
     const { t } = useTranslation('common');
     const upgradeCommand = installMode === 'npm'
-        ? t('versionUpdate.npmUpgradeCommand')
+        ? `git clone ${GITHUB_REPO_URL}.git && cd ${GITHUB_REPO_NAME} && npm install && npm run build`
         : IS_PLATFORM
             ? 'npm run update:platform'
             : 'git checkout main && git pull && npm install';
