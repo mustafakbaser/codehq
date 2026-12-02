@@ -1,76 +1,78 @@
 <div align="center">
- <img src="public/logo.svg" alt="CodeHQ" width="64" height="64">
- <h1>CodeHQ</h1>
- <p>Run and follow your <a href="https://docs.anthropic.com/en/docs/claude-code">Claude Code</a>, <a href="https://docs.cursor.com/en/cli/overview">Cursor CLI</a> and <a href="https://developers.openai.com/codex">Codex</a> sessions from any device.</p>
+
+<img src="public/logo.svg" alt="" width="96" height="96">
+
+# CodeHQ
+
+**Headquarters for your coding agents.**<br>
+Start, follow and steer Claude Code, Codex, Cursor and OpenCode sessions on your own machine, from any device.
+
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-2b2a5e)](LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/node-22%2B-2b2a5e?logo=nodedotjs&logoColor=white)](.nvmrc)
+[![Based on CloudCLI UI](https://img.shields.io/badge/based%20on-CloudCLI%20UI-ffb224)](https://github.com/siteboon/claudecodeui)
+
+**English** · [Türkçe](docs/README.tr.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/screenshots/desktop-dark.webp">
+  <img src="public/screenshots/desktop-light.webp" alt="CodeHQ on a desktop: projects and sessions on the left, a Claude conversation on the right" width="880">
+</picture>
+
 </div>
+
+Your agents run where your code is. CodeHQ puts a browser interface on top: pick up a session you started in the
+terminal, answer a permission prompt from your phone, review the diff, commit. There is no CodeHQ cloud in between: the
+server is yours, and agents talk to their own providers with the configuration and subscriptions you already have.
 
 > [!NOTE]
 > CodeHQ is a modified version of **CloudCLI UI (https://github.com/siteboon/claudecodeui)**, maintained independently
 > by [mustafakbaser](https://github.com/mustafakbaser). It is not the original project and is not endorsed by Siteboon.
-> See [NOTICE](NOTICE) for what changed. The original's hosted service, desktop app and Docker images are not part of
-> CodeHQ; find them in the [upstream repository](https://github.com/siteboon/claudecodeui).
+> [NOTICE](NOTICE) lists what changed.
 
-## What CodeHQ adds
+## Contents
 
-- **Unread sessions** that survive a reload and clear on every device
-- **Context gauge** with one-tap compaction before the window is full
-- **Terminal notifications** when a Claude turn outside the app ends or waits for you (opt-in)
-- **Image markup**: crop, point things out and redact secrets before a screenshot is sent
-- **Faster reconnection** when a phone or laptop wakes up
-- **Complete Turkish interface**
+[Highlights](#highlights) · [Quick start](#quick-start) · [Use it from your phone](#use-it-from-your-phone) ·
+[Configuration](#configuration) · [Security](#security) · [Updating](#updating) · [Development](#development) ·
+[License and origin](#license-and-origin)
 
----
+## Highlights
 
-## Screenshots
+### Added by CodeHQ
+
+| | |
+|---|---|
+| **Unread sessions** | Know which sessions moved while you were away. Marks survive a reload and clear on every device. |
+| **Context gauge** | See how full Claude's context window is, and compact it with one tap before it runs out. |
+| **Terminal notifications** | Hear when a long Claude turn in a terminal or editor finishes, or has been waiting for you. Opt-in. |
+| **Image markup** | Crop, annotate and redact a screenshot before an agent sees it. Redacted pixels and metadata are removed, not hidden. |
+| **Fast reconnect** | The chat is back as soon as your phone or laptop wakes up. |
+| **Complete Turkish interface** | Guarded by a test, so it stays complete. |
 
 <div align="center">
-
-<table>
-<tr>
-<td align="center">
-<h3>Desktop View</h3>
-<img src="public/screenshots/desktop-main.png" alt="Desktop Interface" width="400">
-<br>
-<em>Main interface showing project overview and chat</em>
-</td>
-<td align="center">
-<h3>Mobile Experience</h3>
-<img src="public/screenshots/mobile-chat.png" alt="Mobile Interface" width="250">
-<br>
-<em>Responsive mobile design with touch navigation</em>
-</td>
-</tr>
-<tr>
-<td align="center" colspan="2">
-<h3>CLI Selection</h3>
-<img src="public/screenshots/cli-selection.png" alt="CLI Selection" width="400">
-<br>
-<em>Select between Claude Code, Cursor CLI and Codex</em>
-</td>
-</tr>
-</table>
-
-
-
+<img src="public/screenshots/redact.webp" alt="The image editor with two secrets covered in black and an error framed in red" width="760">
 </div>
 
-## Features
+### From CloudCLI UI
 
-- **Responsive Design** - Works seamlessly across desktop, tablet, and mobile so you can also use Agents from mobile 
-- **Interactive Chat Interface** - Built-in chat interface for seamless communication with the Agents
-- **Integrated Shell Terminal** - Direct access to the Agents CLI through built-in shell functionality
-- **File Explorer** - Interactive file tree with syntax highlighting and live editing
-- **Git Explorer** - View, stage and commit your changes. You can also switch branches 
-- **Browser Use** - Open browser sessions for web research, testing, and agent-driven browser tasks
-- **Session Management** - Resume conversations, manage multiple sessions, and track history
-- **Plugin System** - Extend CodeHQ with custom plugins — add new tabs, backend services, and integrations. [Build your own →](https://github.com/cloudcli-ai/cloudcli-plugin-starter)
-- **TaskMaster AI Integration** *(Optional)* - Advanced project management with AI-powered task planning, PRD parsing, and workflow automation
-- **Model Compatibility** - Works with Claude and GPT model families (the full list of supported models is available at runtime via `GET /api/providers/:provider/models`)
+- **Chat** with Claude Code, Codex, Cursor and OpenCode: streaming, permission prompts, model and effort selection,
+  queued and scheduled messages
+- **Sessions** are discovered automatically; resume, fork, pin, search and archive them
+- **Shell, files and editor**: a terminal, a file tree and a code editor next to the chat
+- **Source control**: stage, commit, compare, switch branches and manage worktrees
+- **MCP servers, skills and plugins** managed from the interface
+- **Browser use** for agents, and **[TaskMaster](https://github.com/eyaltoledano/claude-task-master)** boards, both optional
+- **HTTP API** to start agent runs from scripts, and webhooks for run events
 
+<div align="center">
+<img src="public/screenshots/mobile-sessions.webp" alt="Session list on a phone with unread counts" width="270">
+&nbsp;&nbsp;
+<img src="public/screenshots/mobile-chat.webp" alt="A conversation on a phone" width="270">
+</div>
 
-## Quick Start
+## Quick start
 
-Requires **Node.js** v22 or later and a signed-in [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
+You need [Node.js](https://nodejs.org) 22 or later, Git, and at least one agent CLI installed and signed in, such as
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 
 ```bash
 git clone https://github.com/mustafakbaser/codehq.git
@@ -80,141 +82,103 @@ npm run build
 npm run server
 ```
 
-Open `http://localhost:3001`. Your existing sessions are discovered automatically. CodeHQ is not published to npm;
-update it with `git pull && npm install && npm run build`.
+Open <http://localhost:3001>, create your account, and your existing sessions are there.
 
-CodeHQ keeps its data in `~/.cloudcli` and reads the same `CLOUDCLI_*` environment variables as the original, so an
-existing CloudCLI UI database keeps working.
+CodeHQ is not published to npm. Do not install a package called `codehq` from the registry.
 
----
+<details>
+<summary>The <code>codehq</code> command</summary>
 
-## Security & Tools Configuration
+Run `npm link` in the repository to get the command on your `PATH`:
 
-**🔒 Important Notice**: All Claude Code tools are **disabled by default**. This prevents potentially harmful operations from running automatically.
+```bash
+codehq                 # start the server
+codehq --port 8080     # on another port
+codehq status          # configuration and data locations
+codehq help            # everything else
+```
 
-### Enabling Tools
+</details>
 
-To use Claude Code's full functionality, you'll need to manually enable tools:
+## Use it from your phone
 
-1. **Open Tools Settings** - Click the gear icon in the sidebar
-2. **Enable Selectively** - Turn on only the tools you need
-3. **Apply Settings** - Your preferences are saved locally
+On the same network, open `http://<your-computer>:3001`.
 
-<div align="center">
+Anywhere else, keep the server private and reach it over a VPN. With [Tailscale](https://tailscale.com), this also
+gives you the HTTPS that push notifications and installing the app require:
 
-![Tools Settings Modal](public/screenshots/tools-modal.png)
-*Tools Settings interface - enable only what you need*
+```bash
+tailscale serve --bg 3001
+```
 
-</div>
+Open the address it prints, then add the page to your home screen.
 
-**Recommended approach**: Start with basic tools enabled and add more as needed. You can always adjust these settings later.
+## Configuration
 
----
+Copy [`.env.example`](.env.example) to `.env` and change what you need. The defaults work without a file.
 
-## Plugins
+| Variable | Default | Purpose |
+|---|---|---|
+| `SERVER_PORT` | `3001` | Port of the interface and the API |
+| `HOST` | `0.0.0.0` | Address to listen on; `127.0.0.1` keeps it on this computer |
+| `DATABASE_PATH` | `~/.cloudcli/auth.db` | Account, preferences and session index |
+| `CLAUDE_CLI_PATH` | `claude` | The Claude Code executable |
+| `CONTEXT_WINDOW` | `160000` | Window size to assume until Claude reports the real one |
 
-CodeHQ has a plugin system that lets you add custom tabs with their own frontend UI and optional Node.js backend. Install plugins from git repos directly in **Settings > Plugins**, or build your own.
+The data folder and the `CLOUDCLI_*` variables keep their original names, so an existing CloudCLI UI database works
+unchanged. Behind a reverse proxy on a path prefix, start from
+[`docs/nginx-subpath-template.conf`](docs/nginx-subpath-template.conf).
 
-### Available Plugins
+## Security
 
-| Plugin | Description |
+Agents run with **your** operating system permissions. Whoever can sign in to CodeHQ can read files and run commands
+as you, so treat access to it like access to a shell.
+
+- **Do not expose the port to the internet.** Use a VPN, or a reverse proxy with TLS.
+- The server listens on **all interfaces** by default. Set `HOST=127.0.0.1` if only this computer needs it.
+- There is one account, created by the first visitor. Create yours right after the first start, with a strong password.
+- Permission modes that skip approval prompts belong in environments you can afford to lose.
+
+Found a vulnerability? Please do not describe it in public; contact the maintainer through their
+[GitHub profile](https://github.com/mustafakbaser).
+
+## Updating
+
+```bash
+git pull
+npm install
+npm run build
+```
+
+Restart the server afterwards. Database migrations run on start; [CHANGELOG.md](CHANGELOG.md) names the ones that come
+with a rollback script.
+
+## Development
+
+```bash
+npm run dev           # interface on :5173 with hot reload, server on :3001
+npm run typecheck
+npm run lint
+npm run test:client   # interface
+npm test              # server
+npm run icons         # redraw the icons after changing the SVG sources in public/
+```
+
+| Path | Contents |
 |---|---|
-| **[Project Stats](https://github.com/cloudcli-ai/cloudcli-plugin-starter)** | Shows file counts, lines of code, file-type breakdown, largest files, and recently modified files for your current project |
-| **[Web Terminal](https://github.com/cloudcli-ai/cloudcli-plugin-terminal)** | Full xterm.js terminal with multi-tab support |
-| **[CloudCLI Scheduler](https://github.com/grostim/cloudcli-cron)** | Create workspace-scoped scheduled prompts and execute them through a local CLI such as Codex or Claude Code |
-| **[PRISM CloudCLI](https://github.com/jakeefr/cloudcli-plugin-prism)** | Session intelligence for Claude Code inside CloudCLI, including token burn visibility |
-| **[Sessions](https://github.com/strykereye2/cloudcli-plugin-session-manager)** | View, manage, and kill active Claude Code sessions |
-| **[Token Cost Calculator](https://github.com/NightmareAway/cloudcli-plugin-token-cost-calculator)** | Calculate API costs from model prices and token usage, with preset model pricing support |
-| **[Task Queue](https://github.com/TadMSTR/cloudcli-plugin-task-queue)** | Task queue dashboard to view, filter, and launch agent tasks |
-| **[GitHub Issues Board](https://github.com/szmidtpiotr/claude-github-issue)** | Kanban board for GitHub Issues with bidirectional TaskMaster sync and /github-task CLI skill auto-install |
-| **[ccx](https://github.com/AaronWong1999/cloudcli-plugin-ccx)** | Shows Claude and Codex usage and hands the open session to the other agent with its conversation history (macOS, needs ccx) |
-| **[CoAgent](https://github.com/hectorqin/cloudcli-plugin-coagent)** | Lets a Claude or Codex session lead worker sessions on either provider, each writer in its own git worktree, with plan, review and merge approvals in a timeline tab |
+| `src/` | React interface, one folder per feature in `src/modules` |
+| `server/` | Express and WebSocket server, one folder per feature in `server/modules` |
+| `shared/` | Code used by both |
+| `public/` | Icons, web app manifest, service worker |
 
-### Build Your Own
+The rules both sides follow are in [AGENTS.md](AGENTS.md). [CONTRIBUTING.md](CONTRIBUTING.md) covers the workflow.
 
-**[Plugin Starter Template →](https://github.com/cloudcli-ai/cloudcli-plugin-starter)** — fork this repo to create your own plugin. It includes a working example with frontend rendering, live context updates, and RPC communication to a backend server.
+## License and origin
 
-**[Plugin Documentation →](https://cloudcli.ai/docs/plugin-overview)** — full guide to the plugin API, manifest format, security model, and more.
+[AGPL-3.0-or-later](LICENSE), with the additional terms at the end of that file. If you let others use a modified
+CodeHQ over a network, you have to offer them its source code.
 
-### Private Repositories
-
-The server installs and updates plugins with `git clone` and `git pull`, using the git credentials of the operating-system user it runs as (for a systemd service, the unit's `User=`). The server cannot answer a password or passphrase prompt during an install, so set up credentials for that user before installing from a private repository:
-
-- **`https://` URLs:** configure a git credential helper, for example `gh auth login` followed by `gh auth setup-git`, or a token in `~/.git-credentials` with `git config --global credential.helper store`.
-- **`git@` URLs:** give that user an SSH key the git host accepts and that works without a prompt: either it has no passphrase, or it is loaded into an `ssh-agent` whose `SSH_AUTH_SOCK` the server process inherits. Also add the host to that user's `~/.ssh/known_hosts`, for example by running `ssh -T git@github.com` once as that user.
-
-Without credentials, an `https://` install fails with a message saying that the repository is private or does not exist. Most git hosts, GitHub included, answer the same way for both. If the host rejects the credentials (wrong, expired or revoked), or ssh cannot log in for a `git@` URL, the message says so.
-
----
-## FAQ
-
-<details>
-<summary>How is this different from Claude Code Remote Control?</summary>
-
-Claude Code Remote Control lets you send messages to a session already running in your local terminal. Your machine has to stay on, your terminal has to stay open, and sessions time out after roughly 10 minutes without a network connection.
-
-CodeHQ extends Claude Code rather than sitting alongside it — your MCP servers, permissions, settings, and sessions are the exact same ones Claude Code uses natively. Nothing is duplicated or managed separately.
-
-Here's what that means in practice:
-
-- **All your sessions, not just one** — CodeHQ auto-discovers every session from your `~/.claude` folder. Remote Control only exposes the single active session to make it available in the Claude mobile app.
-- **Your settings are your settings** — MCP servers, tool permissions, and project config you change in CodeHQ are written directly to your Claude Code config and take effect immediately, and vice versa.
-- **Works with more agents** — Claude Code, Cursor CLI and Codex, not just Claude Code.
-- **Full UI, not just a chat window** — file explorer, Git integration, MCP management, and a shell terminal are all built in.
-
-</details>
-
-<details>
-<summary>Do I need to pay for an AI subscription separately?</summary>
-
-Yes. CodeHQ provides the environment, not the AI. You bring your own Claude, Cursor, or Codex subscription.
-
-</details>
-
-<details>
-<summary>Can I use CodeHQ on my phone?</summary>
-
-Yes. Run the server on your machine and open `[yourip]:port` in any browser on your network.
-
-</details>
-
-<details>
-<summary>Will changes I make in the UI affect my local Claude Code setup?</summary>
-
-Yes. CodeHQ reads from and writes to the same `~/.claude` config that Claude Code uses natively. MCP servers you add via the UI show up in Claude Code immediately and vice versa.
-
-</details>
-
----
-
-## Community & Support
-
-- **[Upstream documentation](https://cloudcli.ai/docs)** — configuration and features shared with the original
-- **[Repository](https://github.com/mustafakbaser/codehq)** — source code
-- **[Contributing Guide](CONTRIBUTING.md)** — how to contribute to the project
-
-## License
-
-GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later) — see [LICENSE](LICENSE) for the full text, including additional terms under Section 7.
-
-This project is open source and free to use, modify, and distribute under the AGPL-3.0-or-later license. If you modify this software and run it as a network service, you must make your modified source code available to users of that service.
-
-Based on CloudCLI UI (https://github.com/siteboon/claudecodeui).
-
-## Acknowledgments
-
-### Built With
-- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** - Anthropic's official CLI
-- **[Cursor CLI](https://docs.cursor.com/en/cli/overview)** - Cursor's official CLI
-- **[Codex](https://developers.openai.com/codex)** - OpenAI Codex
-- **[React](https://react.dev/)** - User interface library
-- **[Vite](https://vitejs.dev/)** - Fast build tool and dev server
-- **[Tailwind CSS](https://tailwindcss.com/)** - Utility-first CSS framework
-- **[CodeMirror](https://codemirror.net/)** - Advanced code editor
-- **[TaskMaster AI](https://github.com/eyaltoledano/claude-task-master)** *(Optional)* - AI-powered project management and task planning
-
----
-
-<div align="center">
- <strong>Made with care for the Claude Code, Cursor and Codex community.</strong>
-</div>
+CodeHQ is based on CloudCLI UI (https://github.com/siteboon/claudecodeui), Copyright Siteboon AI B.V. and contributors.
+"CloudCLI" and "Siteboon" are names of their owner, used here only to describe the origin. The original's hosted
+service, desktop app and Docker images are not part of CodeHQ. Claude, Codex, Cursor and OpenCode are names of their
+respective owners; CodeHQ is not affiliated with them.
