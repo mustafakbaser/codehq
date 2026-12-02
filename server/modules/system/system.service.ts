@@ -6,7 +6,6 @@ type SystemUpdateCommandResult = {
 
 type SystemUpdateDependencies = {
   appRoot: string;
-  homeDirectory: string;
   installMode: 'git' | 'npm';
   isPlatform: boolean;
   environment: NodeJS.ProcessEnv;
@@ -29,14 +28,19 @@ export function createSystemUpdateService(dependencies: SystemUpdateDependencies
   return {
     /** Selects and executes the correct update workflow for this installation. */
     async updateSystem() {
+      // CodeHQ is not published to npm. Installing by name could fetch a package
+      // somebody else registered, or replace this version with the original one.
+      if (!dependencies.isPlatform && dependencies.installMode === 'npm') {
+        return {
+          success: false as const,
+          error: 'CodeHQ is not published to npm. Update it from its git repository instead.',
+        };
+      }
+
       const updateCommand = dependencies.isPlatform
         ? 'npm run update:platform'
-        : dependencies.installMode === 'git'
-          ? 'git checkout main && git pull && npm install'
-          : 'npm install -g @cloudcli-ai/cloudcli@latest';
-      const workingDirectory = dependencies.isPlatform || dependencies.installMode === 'git'
-        ? dependencies.appRoot
-        : dependencies.homeDirectory;
+        : 'git checkout main && git pull && npm install';
+      const workingDirectory = dependencies.appRoot;
 
       dependencies.logInfo('Starting system update from directory:', workingDirectory);
 

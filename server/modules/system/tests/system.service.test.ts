@@ -10,7 +10,6 @@ function createDependencies(
 ): SystemUpdateDependencies {
   return {
     appRoot: '/app/cloudcli',
-    homeDirectory: '/home/cloudcli',
     installMode: 'git',
     isPlatform: false,
     environment: { TEST_ENVIRONMENT: 'true' },
@@ -45,25 +44,21 @@ test('git installations update from the application root', async () => {
   });
 });
 
-test('global npm installations update from the user home directory', async () => {
-  const calls: unknown[][] = [];
-  const dependencies = createDependencies({
+test('npm installations install nothing, as the package is not published', async () => {
+  const calls: unknown[] = [];
+  const service = createSystemUpdateService(createDependencies({
     installMode: 'npm',
-    runShellCommand: async (command, workingDirectory, environment) => {
-      calls.push([command, workingDirectory, environment]);
+    runShellCommand: async (command) => {
+      calls.push(command);
       return { exitCode: 0, output: '', errorOutput: '' };
     },
-  });
-  const service = createSystemUpdateService(dependencies);
+  }));
 
   const result = await service.updateSystem();
 
-  assert.deepEqual(calls, [[
-    'npm install -g @cloudcli-ai/cloudcli@latest',
-    '/home/cloudcli',
-    dependencies.environment,
-  ]]);
-  assert.equal(result.output, 'Update completed successfully');
+  assert.equal(result.success, false);
+  assert.match('error' in result ? result.error : '', /not published to npm/);
+  assert.deepEqual(calls, []);
 });
 
 test('platform installations use the platform workflow regardless of install mode', async () => {
