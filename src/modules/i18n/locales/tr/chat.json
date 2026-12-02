@@ -476,5 +476,10 @@
     "customModelsOnlyHint": "Yerleşik {{provider}} modellerini tüm model seçicilerde gizler ve ilk modelinizi varsayılan yapar. Bir model ekleyene kadar yerleşik modeller listede kalır.",
     "builtInModelsHidden": "“Yalnızca kendi modellerimi kullan” açıkken model seçicilerde gizlenir.",
     "customModelsOnlyFailed": "Bu ayar değiştirilemedi."
+  },
+  "context": {
+    "usage": "Bağlamın %{{percent}} kadarı dolu ({{used}} / {{total}})",
+    "nearlyFull": "Bağlamın %{{percent}} kadarı doldu. Özetleyerek devam etmek için sıkıştır.",
+    "compact": "Şimdi sıkıştır"
   }
 }

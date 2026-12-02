@@ -26,3 +26,22 @@ describe('TokenUsageSummary count', () => {
     assert.equal(shownCount(9_960_000), '10M');
   });
 });
+
+describe('TokenUsageSummary context gauge', () => {
+  const gaugeFor = (usage: Record<string, unknown>) => {
+    const { queryByTestId, getByRole, unmount } = render(<TokenUsageSummary usage={usage} />);
+    const shown = { gauge: queryByTestId('context-gauge') !== null, text: getByRole('button').textContent };
+    unmount();
+    return shown;
+  };
+
+  it('shows how full the window is once the provider reported it', () => {
+    assert.deepEqual(gaugeFor({ used: 50_000, total: 200_000, contextWindow: 200_000 }), { gauge: true, text: '50K25%' });
+    assert.equal(gaugeFor({ used: 260_000, contextWindow: 200_000 }).text, '260K100%');
+  });
+
+  it('claims nothing from a total that may be a default or a cumulative count', () => {
+    assert.equal(gaugeFor({ used: 150_000, total: 160_000 }).gauge, false);
+    assert.equal(gaugeFor({ used: 0, contextWindow: 200_000 }).gauge, false);
+  });
+});

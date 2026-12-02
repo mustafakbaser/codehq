@@ -278,3 +278,23 @@ export const getQuickSettingsTabId = (tab: QuickSettingsTab): string => `quick-s
 
 /** DOM id of the tabpanel a quick settings tab controls; pairs with `getQuickSettingsTabId`. */
 export const getQuickSettingsTabPanelId = (tab: QuickSettingsTab): string => `quick-settings-tabpanel-${tab}`;
+
+// ---------------------------
+
+//----------------- CONTEXT USAGE ------------
+
+/**
+ * How full a session's context window is, as a whole percentage, or null when
+ * the provider has not reported the window. Used by the composer's token usage
+ * button and its nearly-full notice. Reads `contextWindow` rather than `total`,
+ * which can be a default or sit next to a cumulative count.
+ */
+export function readContextUsagePercent(usage: Record<string, unknown> | null): number | null {
+  const used = Number(usage?.used);
+  const contextWindow = Number(usage?.contextWindow);
+  // An empty context has nothing to measure, and Number(undefined) is NaN.
+  if (!(used > 0) || !(contextWindow > 0)) {
+    return null;
+  }
+  return Math.min(100, Math.round((used / contextWindow) * 100));
+}

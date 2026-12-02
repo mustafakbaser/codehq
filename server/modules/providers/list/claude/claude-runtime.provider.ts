@@ -119,6 +119,12 @@ type TokenBudget = {
   cacheCreationTokens?: number;
   cacheTokens?: number;
   breakdown: { input: number; output: number };
+  /**
+   * The window `used` was measured against, present only when the SDK reported
+   * it and `used` is one request's prompt. `total` falls back to a default and
+   * may sit next to a turn's summed bill, so neither proves how full a context is.
+   */
+  contextWindow?: number;
 };
 
 const activeSessions = new Map<string, ActiveSession>();
@@ -760,7 +766,8 @@ function extractTokenBudget(sdkMessage: unknown, reportedContextWindow?: number 
     return null;
   }
 
-  return buildTokenBudget(messageUsage, reportedContextWindow);
+  const budget = buildTokenBudget(messageUsage, reportedContextWindow);
+  return reportedContextWindow ? { ...budget, contextWindow: reportedContextWindow } : budget;
 }
 
 /**
@@ -1722,10 +1729,17 @@ async function queryClaudeSDK(
         !tokenBudgetData
         && turnContextWindow
         && lastSentTokenBudget
-        && lastSentTokenBudget.total !== turnContextWindow
+        && (
+          lastSentTokenBudget.total !== turnContextWindow
+          || (assistantBudgetSent && lastSentTokenBudget.contextWindow !== turnContextWindow)
+        )
       ) {
         // The reading stands; only the window it is measured against was wrong.
-        tokenBudgetData = { ...(lastSentTokenBudget as TokenBudget), total: turnContextWindow };
+        tokenBudgetData = {
+          ...(lastSentTokenBudget as TokenBudget),
+          total: turnContextWindow,
+          ...(assistantBudgetSent ? { contextWindow: turnContextWindow } : {}),
+        };
       }
       if (tokenBudgetData) {
         if (message.type === 'assistant') {

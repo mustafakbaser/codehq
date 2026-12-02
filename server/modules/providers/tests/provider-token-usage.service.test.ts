@@ -211,6 +211,13 @@ test('the Claude summarizer reads the newest assistant turn, not the whole conve
   });
 });
 
+test('the Claude summarizer states a context window only when one was reported', () => {
+  const entries = [{ type: 'assistant', message: { usage: { input_tokens: 100, output_tokens: 20 } } }];
+
+  assert.equal(summarizeClaudeTokenUsage(entries, '200000').contextWindow, undefined);
+  assert.equal(summarizeClaudeTokenUsage(entries, '200000', 1_000_000).contextWindow, 1_000_000);
+});
+
 test('the Claude summarizer skips synthetic rows that carry an all-zero usage block', () => {
   // Interrupts, API errors and "No response requested." are written as
   // assistant rows with a fully zeroed usage block. Reading one as the newest

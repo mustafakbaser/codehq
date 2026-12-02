@@ -55,7 +55,7 @@ async function runScripted(
 const tokenBudgets = (sent: NormalizedMessage[]) =>
   sent
     .filter((message) => message.kind === 'status' && message.text === 'token_budget')
-    .map((message) => message.tokenBudget as { used: number; total: number });
+    .map((message) => message.tokenBudget as { used: number; total: number; contextWindow?: number });
 
 const usage = { input_tokens: 12, cache_read_input_tokens: 40_000, cache_creation_input_tokens: 2_000, output_tokens: 500 };
 
@@ -124,6 +124,8 @@ test('the live budget reports the window the SDK measured for a [1m] model', asy
     assert.ok(budgets.length > 0);
     const last = budgets.at(-1)!;
     assert.equal(last.total, 1_000_000);
+    assert.equal(last.contextWindow, 1_000_000);
+    assert.equal(budgets[0].contextWindow, undefined, 'the default window is never presented as measured');
     // The reading itself is still the last request's prompt, not the turn's bill.
     assert.equal(last.used, 42_512);
   });

@@ -142,3 +142,34 @@ test('question pending: the input is gone but the token usage stays and opens th
 
   assert.equal(onShowTokenUsage.mock.calls.length, 1, 'clicking it opens the token breakdown');
 });
+
+const NEARLY_FULL = { used: 180_000, total: 200_000, contextWindow: 200_000 };
+const renderComposer = (overrides: Partial<Props>) => render(
+  <UiPreferencesProvider><ChatComposer {...props(overrides)} /></UiPreferencesProvider>,
+);
+
+test('a nearly full context offers to compact, and stays quiet below the threshold', () => {
+  const onCompactContext = vi.fn();
+  const view = renderComposer({ tokenBudget: NEARLY_FULL, onCompactContext });
+  fireEvent.click(screen.getByRole('button', { name: 'Compact now' }));
+  assert.equal(onCompactContext.mock.calls.length, 1);
+  view.unmount();
+
+  renderComposer({ tokenBudget: { ...NEARLY_FULL, used: 160_000 }, onCompactContext });
+  assert.equal(screen.queryByRole('button', { name: 'Compact now' }), null);
+});
+
+test('compacting is not offered over a draft, a running turn or a message being edited', () => {
+  const blockers: Partial<Props>[] = [
+    { input: 'half a thought' },
+    { attachedFiles: [new File(['x'], 'notes.txt', { type: 'text/plain' })] },
+    { isLoading: true },
+    { isEditingSentMessage: true },
+  ];
+  for (const blocker of blockers) {
+    const view = renderComposer({ tokenBudget: NEARLY_FULL, onCompactContext: () => undefined, ...blocker });
+    assert.ok(screen.queryByText(/Context is 90% full/) !== null, 'the notice itself stays');
+    assert.equal(screen.queryByRole('button', { name: 'Compact now' }), null);
+    view.unmount();
+  }
+});

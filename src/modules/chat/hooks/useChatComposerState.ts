@@ -1816,6 +1816,16 @@ export function useChatComposerState({
     setIsTextareaExpanded(false);
   }, [resetCommandMenuState]);
 
+  const handleCompactContext = useCallback(() => {
+    setInput('/compact');
+    inputValueRef.current = '/compact';
+    // Submitted on the next tick, like an expanded command, so the form sees it.
+    // The provider runs it itself, so it skips this app's own commands.
+    setTimeout(() => {
+      void handleSubmitRef.current?.(createFakeSubmitEvent(), undefined, { skipCommandInterception: true });
+    }, 0);
+  }, []);
+
   const handleAbortSession = useCallback(() => {
     if (!canAbortSession) {
       return;
@@ -1946,6 +1956,7 @@ export function useChatComposerState({
     handleTextareaInput,
     syncInputOverlayScroll,
     handleClearInput,
+    handleCompactContext,
     handleAbortSession,
     handlePermissionDecision,
     handleGrantToolPermission,

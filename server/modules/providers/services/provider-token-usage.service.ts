@@ -44,6 +44,8 @@ type TokenUsageResult = {
     input: number;
     output: number;
   };
+  /** Present only when the provider reported the window that `used` currently fills. */
+  contextWindow?: number;
   unsupported?: boolean;
   message?: string;
 };
@@ -315,6 +317,7 @@ export function summarizeClaudeTokenUsage(
     cacheCreationTokens,
     cacheTokens,
     breakdown: { input: inputTokens, output: outputTokens },
+    ...(reportedContextWindow && reportedContextWindow > 0 ? { contextWindow: reportedContextWindow } : {}),
   };
 }
 

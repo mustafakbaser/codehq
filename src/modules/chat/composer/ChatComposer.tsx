@@ -32,6 +32,7 @@ import ComposerAttachment from '@/modules/chat/composer/ComposerAttachment';
 import AttachmentRejectionNotice from '@/modules/chat/composer/AttachmentRejectionNotice';
 import VoiceInputButton from '@/modules/chat/composer/VoiceInputButton';
 import PermissionRequestsBanner from '@/modules/chat/composer/PermissionRequestsBanner';
+import ContextNearlyFullNotice from '@/modules/chat/composer/ContextNearlyFullNotice';
 import TokenUsageSummary from '@/modules/chat/composer/TokenUsageSummary';
 import QueuedMessageCard from '@/modules/chat/composer/QueuedMessageCard';
 import SteeredMessageCard from '@/modules/chat/composer/SteeredMessageCard';
@@ -76,6 +77,8 @@ type ChatComposerProps = {
   modelsLoading: boolean;
   tokenBudget: Record<string, unknown> | null;
   onShowTokenUsage: () => void;
+  /** Asks the provider to summarise the conversation so far. Only reachable while the composer is empty and idle. */
+  onCompactContext?: () => void;
   /** Clears the session's context; absent when the session cannot be cleared. */
   onClearContext?: () => void;
   slashCommandsCount: number;
@@ -167,6 +170,7 @@ export default function ChatComposer({
   tokenBudget,
   onClearContext,
   onShowTokenUsage,
+  onCompactContext,
   slashCommandsCount,
   onToggleCommandMenu,
   hasInput,
@@ -376,6 +380,19 @@ export default function ChatComposer({
         <div className="mx-auto flex chat-content-width justify-end">
           <TokenUsageSummary usage={tokenBudget} onClick={onShowTokenUsage} />
         </div>
+      )}
+
+      {!hasQuestionPanel && (
+        <ContextNearlyFullNotice
+          usage={tokenBudget}
+          // Compacting is sent as a message: it must not take a draft along,
+          // replace a message being edited, or interrupt a turn.
+          onCompact={
+            hasAnyInput || isLoading || activity || isEditingSentMessage || queuedDraft
+              ? undefined
+              : onCompactContext
+          }
+        />
       )}
 
       {!hasQuestionPanel && <div className="relative mx-auto chat-content-width">
