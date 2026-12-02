@@ -99,9 +99,8 @@ export function createPluginsService(dependencies: PluginDependencies) {
       config[pluginName] = { ...config[pluginName], enabled };
       dependencies.saveConfig(config);
       if (plugin.server && enabled) await startServerIfAvailable(plugin);
-      if (plugin.server && !enabled && dependencies.isServerRunning(pluginName)) {
-        await dependencies.stopServer(pluginName);
-      }
+      // Also stops a server that is still starting and does not count as running yet.
+      if (!enabled) await dependencies.stopServer(pluginName);
       return { success: true, name: pluginName, enabled };
     },
     async install(urlInput: unknown) {
@@ -153,7 +152,7 @@ export function createPluginsService(dependencies: PluginDependencies) {
     },
     async uninstall(pluginName: string) {
       validatePluginName(pluginName);
-      if (dependencies.isServerRunning(pluginName)) await dependencies.stopServer(pluginName);
+      await dependencies.stopServer(pluginName);
       await dependencies.uninstall(pluginName);
       return { success: true, name: pluginName };
     },

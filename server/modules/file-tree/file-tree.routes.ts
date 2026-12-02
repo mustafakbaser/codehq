@@ -82,6 +82,11 @@ function normalizeUploadedFiles(request: UploadedRequest): FileTreeUploadedFile[
     : [];
 }
 
+/** Documents a browser would run scripts from when navigated to. */
+function isActiveDocumentType(contentType: string): boolean {
+  return /^(text\/html|[^;]*[/+]xml)\s*(;|$)/i.test(contentType);
+}
+
 function createRouteHandler(
   operation: (request: Request, response: Response) => void | Promise<void>,
   logger: FileTreeLogger,
@@ -134,13 +139,26 @@ export function createFileTreeRouter(
     const filePath = readRequiredString(request.query.path, 'path', 'Invalid file path');
     const file = await services.openFile(readProjectId(request), filePath);
     response.setHeader('Content-Type', file.contentType);
-    file.stream.pipe(response);
+    // The bytes belong to the repository and the response to the app's origin:
+    // never sniff another type, and never run the content as a document.
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (isActiveDocumentType(file.contentType)) {
+      response.setHeader('Content-Disposition', 'attachment');
+    }
+    response.on('close', () => file.stream.destroy());
     file.stream.on('error', (error) => {
       logger.error('Error streaming File Tree content', error);
-      if (!response.headersSent) {
-        response.status(500).json({ error: 'Error reading file' });
+      if (response.headersSent) {
+        response.destroy();
+        return;
       }
+      response.removeHeader('Content-Disposition');
+      response
+        .status(error instanceof AppError ? error.statusCode : 500)
+        .json({ error: error instanceof AppError ? error.message : 'Error reading file' });
     });
+    file.stream.pipe(response);
   }, logger));
 
   router.put('/projects/:projectId/file', createRouteHandler(async (request, response) => {

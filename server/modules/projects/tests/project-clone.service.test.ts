@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { startCloneProject } from '@/modules/projects/services/project-clone.service.js';
@@ -21,6 +20,8 @@ function buildDependencies(overrides: Partial<NonNullable<TestDependencies>> = {
     validatePath: async () => ({ valid: true, resolvedPath: '/workspace/root' }),
     ensureDirectory: async () => undefined,
     pathExists: async () => false,
+    createStagingDirectory: async (parentPath) => path.join(parentPath, '.staging'),
+    movePath: async () => undefined,
     removePath: async () => undefined,
     getGithubTokenById: async () => ({ github_token: 'token-value' }),
     spawnGitClone: () => {
@@ -304,7 +305,7 @@ for (const [label, input, token] of [
     // The URL git receives is the one the user typed: no username, no password,
     // nothing encoded — so neither argv, stderr nor `.git/config` can carry it.
     assert.equal(cloneUrl, 'https://github.com/example/repo.git');
-    assert.equal(clonePath, path.join('/workspace/root', 'repo'));
+    assert.equal(clonePath, path.join('/workspace/root', '.staging', 'repo'));
 
     assert.equal(environment.CLOUDCLI_GITHUB_TOKEN, token);
     assert.equal(environment.GIT_CONFIG_COUNT, '2');
@@ -313,6 +314,7 @@ for (const [label, input, token] of [
     assert.equal(environment.GIT_CONFIG_KEY_1, 'credential.https://github.com.helper');
     assert.match(environment.GIT_CONFIG_VALUE_1 ?? '', /\$CLOUDCLI_GITHUB_TOKEN/);
     assert.equal(environment.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(environment.GIT_ALLOW_PROTOCOL, 'https:http:ssh');
 
     // The helper's command line is itself a process argv, so the token must be
     // read from the variable rather than pasted into the helper text.
@@ -330,6 +332,7 @@ test('startCloneProject leaves the credential helper unset when no token was giv
 
   assert.equal(cloneUrl, 'https://github.com/example/repo.git');
   assert.equal(environment.GIT_TERMINAL_PROMPT, '0');
+  assert.equal(environment.GIT_ALLOW_PROTOCOL, 'https:http:ssh');
   assert.equal(environment.GIT_CONFIG_COUNT, undefined);
   assert.equal(environment.CLOUDCLI_GITHUB_TOKEN, undefined);
 });
@@ -455,36 +458,53 @@ test('startCloneProject falls back to the last stderr text for an unrecognised f
 
 const execFileAsync = promisify(execFile);
 
+/** A bare repository served over git's dumb http protocol on the loopback interface. */
+async function serveRepository(root: string): Promise<{ url: string; close: () => void }> {
+  const seedPath = path.join(root, 'seed');
+  const servedPath = path.join(root, 'served');
+  const originPath = path.join(servedPath, 'origin.git');
+  await execFileAsync('git', ['init', '-q', seedPath]);
+  await execFileAsync('git', [
+    '-C', seedPath,
+    '-c', 'user.email=clone@example.test',
+    '-c', 'user.name=Clone Test',
+    'commit', '-q', '--allow-empty', '-m', 'initial',
+  ]);
+  await execFileAsync('git', ['clone', '-q', '--bare', seedPath, originPath]);
+  await execFileAsync('git', ['-C', originPath, 'update-server-info']);
+
+  const server = http.createServer((request, response) => {
+    const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+    readFile(path.join(servedPath, pathname)).then(
+      (content) => response.end(content),
+      () => { response.writeHead(404); response.end(); },
+    );
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}/origin.git`, close: () => server.close() };
+}
+
 /**
  * Real git, real clone: proves the credential-helper environment is something
  * git accepts, and that the resulting repository records a credential-free
- * remote. The `file://` transport never asks the helper for anything, so a
- * placeholder token stands in for the real one.
+ * remote. The server never asks for credentials, so a placeholder token stands
+ * in for the real one.
  */
 test('startCloneProject clones a real repository with the credential helper in git environment', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'project-clone-service-'));
+  const origin = await serveRepository(root);
   try {
-    const seedPath = path.join(root, 'seed');
-    const originPath = path.join(root, 'origin.git');
     const workspacePath = path.join(root, 'workspace');
-    await execFileAsync('git', ['init', '-q', seedPath]);
-    await execFileAsync('git', [
-      '-C', seedPath,
-      '-c', 'user.email=clone@example.test',
-      '-c', 'user.name=Clone Test',
-      'commit', '-q', '--allow-empty', '-m', 'initial',
-    ]);
-    await execFileAsync('git', ['clone', '-q', '--bare', seedPath, originPath]);
-
-    const originUrl = pathToFileURL(originPath).href;
-    const token = 'ghp_placeholder-file-transport-never-asks';
+    const token = 'ghp_placeholder-server-never-asks';
     const progressMessages: string[] = [];
     let completeMessage = '';
+    let registeredPath = '';
 
     const operation = await startCloneProject(
       {
         workspacePath,
-        githubUrl: originUrl,
+        githubUrl: origin.url,
         newGithubToken: token,
         userId: 1,
       },
@@ -498,26 +518,127 @@ test('startCloneProject clones a real repository with the credential helper in g
       },
       {
         validatePath: async () => ({ valid: true, resolvedPath: workspacePath }),
-        registerProject: async (projectPath, customName) => ({
-          project: { path: projectPath, name: customName },
-        }),
+        registerProject: async (projectPath, customName) => {
+          registeredPath = projectPath;
+          return { project: { path: projectPath, name: customName } };
+        },
       },
     );
     await operation.waitForCompletion;
 
     assert.equal(completeMessage, 'Repository cloned successfully');
+    assert.equal(registeredPath, path.join(workspacePath, 'origin'));
     // The first message is synthesised by the service; everything after it
     // came off git's own stderr, which is what the progress UI relies on.
     assert.ok(
       progressMessages.length >= 2,
       `no progress arrived from git: ${JSON.stringify(progressMessages)}`,
     );
+    assert.ok(progressMessages.every((message) => !message.includes('.codehq-clone-')), progressMessages.join('\n'));
 
+    // Nothing but the finished clone is left in the workspace.
+    assert.deepEqual(await readdir(workspacePath), ['origin']);
     const cloneConfig = await readFile(path.join(workspacePath, 'origin', '.git', 'config'), 'utf8');
-    assert.match(cloneConfig, new RegExp(`url = ${originUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    assert.ok(cloneConfig.includes(`url = ${origin.url}`), cloneConfig);
     assert.ok(!cloneConfig.includes(token), `token written to .git/config: ${cloneConfig}`);
   } finally {
+    origin.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a clone that loses to another run of the same URL leaves the finished one alone', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'project-clone-race-'));
+  try {
+    const processes: ReturnType<typeof createMockGitProcess>[] = [];
+    const clonePaths: string[] = [];
+    const start = () => startCloneProject(
+      { workspacePath: root, githubUrl: 'https://github.com/example/repo.git', userId: 1 },
+      { onProgress: () => undefined, onComplete: () => undefined },
+      {
+        validatePath: async () => ({ valid: true, resolvedPath: root }),
+        spawnGitClone: (_url, clonePath) => {
+          const gitProcess = createMockGitProcess();
+          processes.push(gitProcess);
+          clonePaths.push(clonePath);
+          return gitProcess as never;
+        },
+        registerProject: async () => ({ project: {} }),
+      },
+    );
+
+    const operations = [await start(), await start(), await start()];
+    for (const [index, clonePath] of clonePaths.entries()) {
+      await mkdir(clonePath);
+      await writeFile(path.join(clonePath, 'run'), String(index));
+    }
+
+    processes[0].emit('close', 0);
+    await operations[0].waitForCompletion;
+    processes[1].emit('close', 128);
+    await assert.rejects(operations[1].waitForCompletion, (error: unknown) => (error as AppError).code === 'GIT_CLONE_FAILED');
+    processes[2].emit('close', 0);
+    await assert.rejects(
+      operations[2].waitForCompletion,
+      (error: unknown) => (error as AppError).code === 'CLONE_TARGET_ALREADY_EXISTS',
+    );
+
+    assert.deepEqual(await readdir(root), ['repo']);
+    assert.equal(await readFile(path.join(root, 'repo', 'run'), 'utf8'), '0');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('startCloneProject accepts https, http, ssh and scp-like URLs only', async () => {
+  const attempt = async (githubUrl: string) => {
+    let spawnedPath: string | null = null;
+    try {
+      await startCloneProject(
+        { workspacePath: '/workspace/root', githubUrl, userId: 1 },
+        { onProgress: () => undefined, onComplete: () => undefined },
+        buildDependencies({
+          spawnGitClone: (_url, clonePath) => {
+            spawnedPath = clonePath;
+            return createMockGitProcess() as never;
+          },
+        }),
+      );
+    } catch (error) {
+      assert.equal((error as AppError).code, 'INVALID_GITHUB_URL', githubUrl);
+    }
+    return spawnedPath;
+  };
+
+  for (const githubUrl of [
+    'https://github.com/example/repo',
+    'https://gitlab.example.test:8443/group/sub/repo.git/',
+    'http://gitea.lan/example/repo.git',
+    'ssh://git@github.com:22/example/repo.git',
+    'git@github.com:example/repo.git',
+    'github.com:repo.git',
+  ]) {
+    assert.equal(await attempt(githubUrl), path.join('/workspace/root', '.staging', 'repo'), githubUrl);
+  }
+  for (const githubUrl of [
+    'ext::sh -c "touch /tmp/x"',
+    'ext::sh%20-c%20id',
+    'file:///etc/repo.git',
+    'git://github.com/example/repo.git',
+    'fd::17/repo',
+    '/srv/repositories/repo.git',
+    '../repo',
+    'C:\\repositories\\repo',
+    'C:/repositories/repo',
+    'https::http://example.test/repo',
+    'ssh://-oProxyCommand=id/repo',
+    'git@-oProxyCommand=id:repo',
+    'host:-oProxyCommand=id',
+    'https://github.com/example/..',
+    'https://github.com/example/a\\..\\b',
+    'https://',
+  ]) {
+    assert.equal(await attempt(githubUrl), null, githubUrl);
   }
 });
 

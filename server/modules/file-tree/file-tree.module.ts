@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import fs, { promises as fsPromises } from 'node:fs';
 import os from 'node:os';
 
 import mime from 'mime-types';
 import multer from 'multer';
 
 import { projectsDb } from '@/modules/database/index.js';
+import { fileTreeFileSystem } from '@/modules/file-tree/file-tree.filesystem.js';
 import { createFileTreeRouter } from '@/modules/file-tree/file-tree.routes.js';
 import { createFileTreeService } from '@/modules/file-tree/file-tree.service.js';
 import type {
-  FileTreeFileSystem,
   FileTreeLogger,
   FileTreeProjectGateway,
   FileTreeWorkspaceGateway,
@@ -26,35 +25,6 @@ function readFileSystemConcurrency(): number {
     ? configuredConcurrency
     : 64;
 }
-
-/**
- * Production filesystem adapter owned by the File Tree composition root.
- * Application services receive this complete capability explicitly and never
- * import Node's mutable filesystem APIs themselves.
- */
-const fileTreeFileSystem: FileTreeFileSystem = {
-  access: (candidatePath) => fsPromises.access(candidatePath),
-  stat: (candidatePath) => fsPromises.stat(candidatePath),
-  lstat: (candidatePath) => fsPromises.lstat(candidatePath),
-  // `opendir` streams entries in batches and the handle is closed by the
-  // iterator protocol, including when the caller stops early at the entry cap.
-  openDirectory: async function* (directoryPath) {
-    yield* await fsPromises.opendir(directoryPath);
-  },
-  realpath: (candidatePath) => fsPromises.realpath(candidatePath),
-  readTextFile: (filePath) => fsPromises.readFile(filePath, 'utf8'),
-  writeTextFile: (filePath, content) => fsPromises.writeFile(filePath, content, 'utf8'),
-  async makeDirectory(directoryPath, recursive) {
-    await fsPromises.mkdir(directoryPath, { recursive });
-  },
-  rename: (oldPath, newPath) => fsPromises.rename(oldPath, newPath),
-  async removeDirectory(directoryPath) {
-    await fsPromises.rm(directoryPath, { recursive: true, force: true });
-  },
-  unlink: (filePath) => fsPromises.unlink(filePath),
-  copyFile: (sourcePath, destinationPath) => fsPromises.copyFile(sourcePath, destinationPath),
-  createReadStream: (filePath) => fs.createReadStream(filePath),
-};
 
 /**
  * Database boundary used only by File Tree production composition.

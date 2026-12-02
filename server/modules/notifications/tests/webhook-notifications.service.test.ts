@@ -602,6 +602,10 @@ test('URL policy at save time: https by default, http on opt-in, link-local and 
       'http://[fd20:ce::254]/',
       'http://[64:ff9b::169.254.169.254]/',
       'http://[64:ff9b::a9fe:a9fe]/',
+      'http://[::169.254.169.254]/',
+      'http://[::a9fe:a9fe]/',
+      'http://[2002:a9fe:a9fe::1]/',
+      'http://[2002:6464:64c8::]/',
     ]) {
       assertAppErrorCode(save(blocked, true), 'WEBHOOK_URL_BLOCKED');
     }
@@ -615,6 +619,7 @@ test('URL policy at save time: https by default, http on opt-in, link-local and 
       'http://localhost:9000/hook',
       // NAT64 itself is fine; only the blocked IPv4 ranges behind it are not.
       'http://[64:ff9b::808:808]/hook',
+      'http://[2002:808:808::1]/hook',
     ]) {
       assert.equal(notifier.saveConfig(userId, { url: allowed, allowHttp: true }).url, allowed);
     }

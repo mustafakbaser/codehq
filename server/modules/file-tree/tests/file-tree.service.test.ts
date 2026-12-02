@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { createReadStream } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+import { fileTreeFileSystem } from '@/modules/file-tree/file-tree.filesystem.js';
 import { createFileTreeService } from '@/modules/file-tree/file-tree.service.js';
 import type {
   FileTreeDirectoryEntry,
@@ -18,6 +20,15 @@ import type {
 import { AppError, resolveReadOnlyRootPath, validateWorkspacePath } from '@/shared/utils.js';
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
+
+/** A real directory, for the paths whose containment is resolved on disk. */
+async function createTemporaryProject(context: TestContext): Promise<string> {
+  const directory = await fsPromises.realpath(
+    await fsPromises.mkdtemp(path.join(os.tmpdir(), 'file-tree-project-')),
+  );
+  context.after(() => fsPromises.rm(directory, { recursive: true, force: true }));
+  return directory;
+}
 
 function createDirectoryEntry(name: string, directory: boolean): FileTreeDirectoryEntry {
   return {
@@ -331,8 +342,8 @@ test('listProjectFiles shares the entry limit across nested directories', async 
   );
 });
 
-test('readTextFile rejects traversal before invoking the filesystem adapter', async () => {
-  const projectRoot = path.resolve('file-tree-test-project');
+test('readTextFile rejects traversal before invoking the filesystem adapter', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
   const readPaths: string[] = [];
   const fileSystem = createFakeFileSystem({
     readTextFile: async (filePath) => {
@@ -351,8 +362,8 @@ test('readTextFile rejects traversal before invoking the filesystem adapter', as
   assert.deepEqual(readPaths, []);
 });
 
-test('readTextFile reports a directory as a client error, not a 500', async () => {
-  const projectRoot = path.resolve('file-tree-test-project');
+test('readTextFile reports a directory as a client error, not a 500', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
   const fileSystem = createFakeFileSystem({
     readTextFile: async () => {
       const error = new Error('EISDIR: illegal operation on a directory, read');
@@ -371,8 +382,8 @@ test('readTextFile reports a directory as a client error, not a 500', async () =
   );
 });
 
-test('createEntry performs filesystem mutation only through the injected adapter', async () => {
-  const projectRoot = path.resolve('file-tree-test-project');
+test('createEntry performs filesystem mutation only through the injected adapter', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
   const targetPath = path.join(projectRoot, 'notes.txt');
   const writtenFiles: Array<{ filePath: string; content: string }> = [];
   const fileSystem = createFakeFileSystem({
@@ -405,27 +416,7 @@ test('createEntry performs filesystem mutation only through the injected adapter
  */
 function createRealFileSystemService(projectRoot: string, workspaceRoot = projectRoot): FileTreeServices {
   return createFileTreeService({
-    fileSystem: {
-      access: (candidatePath) => fsPromises.access(candidatePath),
-      stat: (candidatePath) => fsPromises.stat(candidatePath),
-      lstat: (candidatePath) => fsPromises.lstat(candidatePath),
-      openDirectory: async function* (directoryPath) {
-        yield* await fsPromises.opendir(directoryPath);
-      },
-      realpath: (candidatePath) => fsPromises.realpath(candidatePath),
-      readTextFile: (filePath) => fsPromises.readFile(filePath, 'utf8'),
-      writeTextFile: (filePath, content) => fsPromises.writeFile(filePath, content, 'utf8'),
-      async makeDirectory(directoryPath, recursive) {
-        await fsPromises.mkdir(directoryPath, { recursive });
-      },
-      rename: (oldPath, newPath) => fsPromises.rename(oldPath, newPath),
-      async removeDirectory(directoryPath) {
-        await fsPromises.rm(directoryPath, { recursive: true, force: true });
-      },
-      unlink: (filePath) => fsPromises.unlink(filePath),
-      copyFile: (source, destination) => fsPromises.copyFile(source, destination),
-      createReadStream: (filePath) => createReadStream(filePath),
-    },
+    fileSystem: fileTreeFileSystem,
     projects: { getProjectPathById: async () => projectRoot },
     workspace: {
       rootPath: workspaceRoot,
@@ -574,4 +565,225 @@ test('a file in another folder of the workspace can be read, but never written t
     await fsPromises.rm(workspaceRoot, { recursive: true, force: true });
     await fsPromises.rm(outsideDirectory, { recursive: true, force: true });
   }
+});
+
+/**
+ * A project with links that stay inside it and links that leave it. The outside
+ * directory sits beside this file, under no read-only root.
+ */
+async function createLinkedProject(context: TestContext) {
+  const base = await fsPromises.mkdtemp(path.join(testDirectory, 'file-tree-links-'));
+  context.after(() => fsPromises.rm(base, { recursive: true, force: true }));
+  const projectRoot = path.join(base, 'project');
+  const outside = path.join(base, 'outside');
+  await fsPromises.mkdir(path.join(projectRoot, 'src'), { recursive: true });
+  await fsPromises.mkdir(path.join(outside, 'directory'), { recursive: true });
+  await fsPromises.writeFile(path.join(projectRoot, 'src', 'real.txt'), 'inside');
+  await fsPromises.writeFile(path.join(outside, 'secret.txt'), 'ORIGINAL');
+  await fsPromises.symlink(path.join(outside, 'secret.txt'), path.join(projectRoot, 'escape.txt'));
+  await fsPromises.symlink(path.join(outside, 'new.txt'), path.join(projectRoot, 'dangling.txt'));
+  await fsPromises.symlink(outside, path.join(projectRoot, 'escape'));
+  await fsPromises.symlink(path.join('src', 'real.txt'), path.join(projectRoot, 'inside.txt'));
+  await fsPromises.symlink('src', path.join(projectRoot, 'inside'));
+  return { projectRoot, outside, service: createRealFileSystemService(projectRoot) };
+}
+
+const isOutsideProject = (error: unknown) => error instanceof AppError
+  && error.code === 'PATH_OUTSIDE_PROJECT'
+  && error.statusCode === 403;
+
+test('no write follows a project link out of the project', async (context) => {
+  const { projectRoot, outside, service } = await createLinkedProject(context);
+  const upload = async (targetPath: string, relativePath: string) => {
+    const temporaryPath = path.join(projectRoot, '..', 'upload.tmp');
+    await fsPromises.writeFile(temporaryPath, 'UPLOADED');
+    return service.storeUploadedFiles({
+      projectId: 'project-1',
+      targetPath,
+      relativePaths: [relativePath],
+      requestedFileCount: 1,
+      files: [{ originalName: 'upload.txt', temporaryPath, size: 8, mimeType: 'text/plain' }],
+    });
+  };
+  const create = (parentPath: string, name: string, type: 'file' | 'directory' = 'file') =>
+    service.createEntry({ projectId: 'project-1', parentPath, type, name });
+
+  for (const operation of [
+    () => service.saveTextFile('project-1', 'escape.txt', 'CHANGED'),
+    () => service.saveTextFile('project-1', path.join(projectRoot, 'escape.txt'), 'CHANGED'),
+    () => service.saveTextFile('project-1', 'dangling.txt', 'CHANGED'),
+    () => service.saveTextFile('project-1', 'escape/secret.txt', 'CHANGED'),
+    () => create('', 'dangling.txt'),
+    () => create('escape', 'created.txt'),
+    () => create('escape', 'created', 'directory'),
+    () => create('escape/deep/er', 'created.txt'),
+    () => upload('', 'escape.txt'),
+    () => upload('', 'dangling.txt'),
+    () => upload('escape', 'uploaded.txt'),
+    () => upload('', 'escape/nested/uploaded.txt'),
+    () => service.renameEntry({ projectId: 'project-1', oldPath: 'escape/secret.txt', newName: 'renamed.txt' }),
+    () => service.deleteEntry({ projectId: 'project-1', targetPath: 'escape/secret.txt' }),
+    () => service.deleteEntry({ projectId: 'project-1', targetPath: 'escape/directory' }),
+    () => service.deleteEntry({ projectId: 'project-1', targetPath: projectRoot }),
+    () => service.deleteEntry({ projectId: 'project-1', targetPath: '.' }),
+    () => service.readTextFile('project-1', 'escape.txt'),
+    () => service.openFile('project-1', path.join(projectRoot, 'escape.txt')),
+  ]) {
+    await assert.rejects(operation, isOutsideProject, operation.toString());
+  }
+
+  assert.deepEqual((await fsPromises.readdir(outside)).sort(), ['directory', 'secret.txt']);
+  assert.equal(await fsPromises.readFile(path.join(outside, 'secret.txt'), 'utf8'), 'ORIGINAL');
+});
+
+test('links that stay inside the project keep working, and a link is renamed or deleted itself', async (context) => {
+  const { projectRoot, outside, service } = await createLinkedProject(context);
+  const realFile = path.join(projectRoot, 'src', 'real.txt');
+
+  const saved = await service.saveTextFile('project-1', 'inside.txt', 'through a link');
+  assert.equal(saved.path, path.join(projectRoot, 'inside.txt'));
+  assert.equal(await fsPromises.readFile(realFile, 'utf8'), 'through a link');
+  assert.ok((await fsPromises.lstat(path.join(projectRoot, 'inside.txt'))).isSymbolicLink());
+
+  const created = await service.createEntry({
+    projectId: 'project-1', parentPath: 'inside', type: 'file', name: 'created.txt',
+  });
+  assert.equal(created.path, path.join(projectRoot, 'inside', 'created.txt'));
+  await fsPromises.access(path.join(projectRoot, 'src', 'created.txt'));
+
+  const temporaryPath = path.join(projectRoot, '..', 'upload.tmp');
+  await fsPromises.writeFile(temporaryPath, 'UPLOADED');
+  const uploaded = await service.storeUploadedFiles({
+    projectId: 'project-1',
+    targetPath: 'inside',
+    relativePaths: ['nested/uploaded.txt'],
+    requestedFileCount: 1,
+    files: [{ originalName: 'uploaded.txt', temporaryPath, size: 8, mimeType: 'text/plain' }],
+  });
+  assert.equal(uploaded.uploadedCount, 1);
+  assert.equal(await fsPromises.readFile(path.join(projectRoot, 'src', 'nested', 'uploaded.txt'), 'utf8'), 'UPLOADED');
+
+  await service.renameEntry({ projectId: 'project-1', oldPath: 'escape', newName: 'renamed-link' });
+  assert.equal(await fsPromises.readlink(path.join(projectRoot, 'renamed-link')), outside);
+  await service.deleteEntry({ projectId: 'project-1', targetPath: 'renamed-link' });
+  await service.deleteEntry({ projectId: 'project-1', targetPath: 'dangling.txt' });
+  await assert.rejects(fsPromises.lstat(path.join(projectRoot, 'renamed-link')));
+  assert.equal(await fsPromises.readFile(path.join(outside, 'secret.txt'), 'utf8'), 'ORIGINAL');
+});
+
+test('a rename does not replace a dangling link at the new name', async (context) => {
+  const { projectRoot, service } = await createLinkedProject(context);
+  await fsPromises.writeFile(path.join(projectRoot, 'plain.txt'), 'plain');
+  await assert.rejects(
+    service.renameEntry({ projectId: 'project-1', oldPath: 'plain.txt', newName: 'dangling.txt' }),
+    (error: unknown) => (error as AppError).statusCode === 409,
+  );
+});
+
+test('a file that only looks regular is refused without holding a filesystem thread', {
+  skip: process.platform === 'win32',
+}, async (context) => {
+  const projectRoot = await createTemporaryProject(context);
+  execFileSync('mkfifo', [path.join(projectRoot, 'pipe')]);
+  await fsPromises.symlink('pipe', path.join(projectRoot, 'notes.md'));
+  await fsPromises.symlink('pipe', path.join(projectRoot, '.gitignore'));
+  const service = createRealFileSystemService(projectRoot);
+  const isNotRegular = (error: unknown) => error instanceof AppError && error.statusCode === 422;
+
+  // More requests than the thread pool has threads.
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    await assert.rejects(service.readTextFile('project-1', 'notes.md'), isNotRegular);
+    await assert.rejects(service.openFile('project-1', 'notes.md'), isNotRegular);
+  }));
+  await assert.rejects(service.saveTextFile('project-1', 'notes.md', 'text'), isNotRegular);
+  const tree = await service.listProjectFiles('project-1', { respectGitignore: true });
+  assert.deepEqual(tree.map((entry) => entry.name), ['.gitignore', 'notes.md', 'pipe']);
+
+  const streamError = await new Promise((resolve) => {
+    fileTreeFileSystem.createReadStream(path.join(projectRoot, 'pipe')).once('error', resolve).resume();
+  });
+  assert.equal((streamError as AppError).statusCode, 422);
+});
+
+test('a text file above the limit is refused and a directory is still named as one', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
+  await fsPromises.mkdir(path.join(projectRoot, 'folder'));
+  await fsPromises.writeFile(path.join(projectRoot, 'huge.log'), '');
+  await fsPromises.truncate(path.join(projectRoot, 'huge.log'), 21 * 1024 * 1024);
+  const service = createRealFileSystemService(projectRoot);
+
+  await assert.rejects(
+    service.readTextFile('project-1', 'huge.log'),
+    (error: unknown) => (error as AppError).statusCode === 413,
+  );
+  for (const read of [service.readTextFile, service.openFile]) {
+    await assert.rejects(
+      read('project-1', 'folder'),
+      (error: unknown) => (error as AppError).message === 'Path is a directory, not a file',
+    );
+  }
+});
+
+test('the content type follows the requested name, not the target of a link', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
+  await fsPromises.writeFile(path.join(projectRoot, 'notes.html'), '<script></script>');
+  await fsPromises.symlink('notes.html', path.join(projectRoot, 'song.mp3'));
+  const service = createFileTreeService({
+    ...createDependencies(fileTreeFileSystem, projectRoot),
+    resolveMimeType: (filePath) => filePath.endsWith('.mp3') ? 'audio/mpeg' : 'text/html',
+  });
+
+  for (const requestedPath of ['song.mp3', path.join(projectRoot, 'song.mp3')]) {
+    const file = await service.openFile('project-1', requestedPath);
+    assert.equal(file.contentType, 'audio/mpeg');
+    file.stream.destroy();
+  }
+});
+
+for (const [label, pattern, fileNames] of [
+  ['one name against many wildcards', `${'*a'.repeat(40)}b`, ['a'.repeat(200)]],
+  ['many names against few wildcards', '*a*a*a*a*b', Array.from({ length: 300 }, (_, index) => `${'a'.repeat(200)}${index}`)],
+] as const) {
+  test(`a listing stays bounded and the server responsive: ${label}`, async (context) => {
+    const projectRoot = await createTemporaryProject(context);
+    await fsPromises.writeFile(path.join(projectRoot, '.gitignore'), `${pattern}\n`);
+    await fsPromises.mkdir(path.join(projectRoot, 'node_modules'));
+    await fsPromises.mkdir(path.join(projectRoot, 'dist'));
+    for (const fileName of fileNames) {
+      await fsPromises.writeFile(path.join(projectRoot, fileName), '');
+    }
+    const service = createRealFileSystemService(projectRoot);
+
+    let listed = false;
+    let longestPauseMs = 0;
+    const listing = service.listProjectFiles('project-1', { respectGitignore: true })
+      .finally(() => { listed = true; });
+    const startedAt = performance.now();
+    while (!listed) {
+      const tickedAt = performance.now();
+      await delay(20);
+      longestPauseMs = Math.max(longestPauseMs, performance.now() - tickedAt);
+    }
+    const tree = await listing;
+
+    assert.ok(performance.now() - startedAt < 8_000, 'the listing has to settle');
+    assert.ok(longestPauseMs < 1_500, `the event loop was blocked for ${longestPauseMs} ms`);
+    assert.equal(tree.some((entry) => entry.name === 'node_modules'), false);
+    // The patterns match none of the names; what may be missing is `dist`, by
+    // the exclusions the listing falls back to.
+    assert.deepEqual(
+      tree.filter((entry) => entry.type === 'file').map((entry) => entry.name).sort(),
+      ['.gitignore', ...fileNames].sort(),
+    );
+  });
+}
+
+test('an oversized gitignore falls back to conventional directory names', async (context) => {
+  const projectRoot = await createTemporaryProject(context);
+  await fsPromises.writeFile(path.join(projectRoot, '.gitignore'), 'kept.txt\n'.repeat(100_000));
+  await fsPromises.writeFile(path.join(projectRoot, 'kept.txt'), '');
+  await fsPromises.mkdir(path.join(projectRoot, 'dist'));
+  const tree = await createRealFileSystemService(projectRoot)
+    .listProjectFiles('project-1', { respectGitignore: true });
+  assert.deepEqual(tree.map((entry) => entry.name), ['.gitignore', 'kept.txt']);
 });

@@ -319,6 +319,10 @@ test('createPluginGitError strips credentials from URLs before showing git outpu
   assert.ok(!error.message.includes('hunter2'), error.message);
   assert.ok(!JSON.stringify(error.details).includes('hunter2'), JSON.stringify(error.details));
   assert.match(error.message, /SSL certificate problem/);
+
+  const withAtSign = createPluginGitError('install', 128, "fatal: unable to access 'https://deploy:hun@ter2@git.example.test/a/b/': failed\n");
+  assert.ok(!JSON.stringify([withAtSign.message, withAtSign.details]).includes('ter2'), withAtSign.message);
+  assert.match(withAtSign.message, /git\.example\.test/);
 });
 
 test('rejected credentials get their own code and advice, on install and on update', () => {

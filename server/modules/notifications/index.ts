@@ -22,3 +22,5 @@ export { handleDesktopNotificationsConnection } from '@/modules/notifications/we
 export { getPublicKey } from './vapid-keys.service.js';
 // configureWebPush: used by the server entrypoint during notification startup.
 export { configureWebPush } from './vapid-keys.service.js';
+// isAllowedPushEndpoint: used by Settings to refuse a push subscription the server would not send to.
+export { isAllowedPushEndpoint } from '@/modules/notifications/services/web-push-delivery.service.js';

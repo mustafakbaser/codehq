@@ -13,6 +13,19 @@ function routeParameter(value: string | string[]): string {
   return Array.isArray(value) ? value[0] ?? '' : value;
 }
 
+/** The query a plugin server receives: the caller's, without the sign-in token some requests carry in the URL. */
+function pluginQuery(url: string): string {
+  const start = url.indexOf('?');
+  if (start < 0) return '';
+  const parameters = url.slice(start + 1).split('&').filter((parameter) => {
+    const name = parameter.split('=', 1)[0].replace(/\+/g, ' ');
+    let decoded = name;
+    try { decoded = decodeURIComponent(name); } catch { /* not a name the server reads as `token` */ }
+    return !/^token(\[|$)/.test(decoded);
+  });
+  return parameters.length > 0 ? `?${parameters.join('&')}` : '';
+}
+
 /** Creates plugin routes; transport streaming remains here while decisions live in the service. */
 export function createPluginsRouter(service: ReturnType<typeof createPluginsService>): express.Router {
   const router = express.Router();
@@ -45,7 +58,7 @@ export function createPluginsRouter(service: ReturnType<typeof createPluginsServ
       for (const [key, value] of Object.entries(secrets)) {
         headers[`x-plugin-secret-${key.toLowerCase()}`] = String(value);
       }
-      const query = req.url.includes('?') ? `?${req.url.split('?').slice(1).join('?')}` : '';
+      const query = pluginQuery(req.url);
       const proxyRequest = http.request({
         hostname: '127.0.0.1', port, path: `/${wildcardPath(req)}${query}`, method: req.method, headers,
       }, (proxyResponse) => {

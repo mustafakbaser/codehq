@@ -1,7 +1,6 @@
-import webPush from 'web-push';
-
 import { notificationPreferencesDb, pushSubscriptionsDb, sessionsDb } from '@/modules/database/index.js';
 import { sendDesktopNotification as sendDesktopNotificationToClients } from '@/modules/notifications/services/desktop-notification-clients.service.js';
+import { sendWebPush } from '@/modules/notifications/services/web-push-delivery.service.js';
 import { webhookNotificationsService } from '@/modules/notifications/services/webhook-notifications.service.js';
 
 const KIND_TO_PREF_KEY = {
@@ -192,7 +191,7 @@ function sendWebPushPayload(userId, payload) {
   const serializedPayload = JSON.stringify(payload);
   return Promise.allSettled(
     subscriptions.map((sub) =>
-      webPush.sendNotification(
+      sendWebPush(
         {
           endpoint: sub.endpoint,
           keys: {

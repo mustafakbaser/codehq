@@ -83,28 +83,24 @@ export default function CodeEditorMediaPreview({
 
         const blob = await response.blob();
 
-        // Pick the MIME type to expose to the browser. Preserve a valid
-        // Content-Type from the server, but supply an extension-specific
-        // default when it is missing or generic (application/octet-stream),
-        // otherwise formats like webm/ogg/flac/svg won't render.
-        const fallbackMime = getPreviewMimeType(file.name);
-        const isGenericType = !blob.type || blob.type === 'application/octet-stream';
-        const isMislabeledVideo = kind === 'video' && Boolean(fallbackMime) && !blob.type.startsWith('video/');
-        let outType = isGenericType || isMislabeledVideo ? (fallbackMime ?? blob.type) : blob.type;
+        // The file's name decides the type, never the server's answer: the bytes
+        // belong to the repository, and a blob URL inherits the app's origin, so
+        // a type taken from elsewhere could turn `song.mp3` into an HTML document
+        // once it is opened in a new tab. The preview kind comes from the same
+        // table, so a previewable name always has a type.
+        const type = getPreviewMimeType(file.name) ?? 'application/octet-stream';
 
         if (kind === 'pdf') {
           // The PDF renders in a same-origin <iframe>, so verify the bytes are
-          // really a PDF and pin the type to application/pdf. That forces the
-          // browser's PDF handler and prevents a mislabeled HTML/SVG file from
-          // executing scripts in the app's origin.
+          // really a PDF. The pinned type forces the browser's PDF handler and
+          // prevents a mislabeled HTML/SVG file from executing scripts in the
+          // app's origin.
           if (!(await looksLikePdf(blob))) {
             throw new Error('File is not a valid PDF');
           }
-          outType = 'application/pdf';
         }
 
-        const typed = outType && outType !== blob.type ? new Blob([blob], { type: outType }) : blob;
-        objectUrl = URL.createObjectURL(typed);
+        objectUrl = URL.createObjectURL(type === blob.type ? blob : new Blob([blob], { type }));
 
         // The cleanup may have already run (deps changed during an await), in
         // which case it revoked nothing because objectUrl was still null. Don't

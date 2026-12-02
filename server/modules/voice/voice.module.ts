@@ -1,7 +1,7 @@
 import multer from 'multer';
 
 import { createVoiceRouter } from './voice.routes.js';
-import { createVoiceService } from './voice.service.js';
+import { createVoiceBackendFetch, createVoiceService } from './voice.service.js';
 
 const DEFAULT_VOICE_TIMEOUT_MS = 300_000;
 const parsedTimeoutMs = Number(process.env.VOICE_TIMEOUT_MS);
@@ -20,19 +20,7 @@ const voiceService = createVoiceService({
     ttsVoice: process.env.VOICE_TTS_VOICE || 'alloy',
   },
   timeoutMs: voiceTimeoutMs,
-  fetchBackend: async (url, options) => {
-    const abortController = new AbortController();
-    const timeoutHandle = setTimeout(() => abortController.abort(), voiceTimeoutMs);
-    try {
-      return await fetch(url, {
-        redirect: 'manual',
-        ...options,
-        signal: abortController.signal,
-      });
-    } finally {
-      clearTimeout(timeoutHandle);
-    }
-  },
+  fetchBackend: createVoiceBackendFetch(voiceTimeoutMs),
 });
 
 const audioUpload = multer({

@@ -167,7 +167,34 @@ export function resolveImageMediaType(descriptor: ImageAttachmentDescriptor): st
   return EXTENSION_TO_MEDIA_TYPE[extension] || null;
 }
 
-const IMAGES_INPUT_TAG_PATTERN = /\s*<images_input>([\s\S]*?)<\/images_input>\s*/g;
+/**
+ * Finds the last `<tag>…</tag>` block and the text around it, with the block and
+ * the whitespace next to it replaced by one line break. Positions are found with
+ * `indexOf`: a pattern with a leading `\s*` rescans every run of whitespace, and
+ * the text is whatever a transcript contains.
+ */
+function cutLastTagBlock(text: string, tagName: string): { body: string; text: string } | null {
+  const openingTag = `<${tagName}>`;
+  const closingTag = `</${tagName}>`;
+  let block: { start: number; bodyStart: number; bodyEnd: number } | null = null;
+
+  for (let start = text.indexOf(openingTag); start !== -1;) {
+    const bodyStart = start + openingTag.length;
+    const bodyEnd = text.indexOf(closingTag, bodyStart);
+    if (bodyEnd === -1) {
+      break;
+    }
+    block = { start, bodyStart, bodyEnd };
+    start = text.indexOf(openingTag, bodyEnd + closingTag.length);
+  }
+  if (!block) {
+    return null;
+  }
+
+  const before = text.slice(0, block.start).trimEnd();
+  const after = text.slice(block.bodyEnd + closingTag.length).trimStart();
+  return { body: text.slice(block.bodyStart, block.bodyEnd), text: `${before}\n${after}`.trim() };
+}
 
 // One image reference recovered from an <images_input> block: the stored
 // asset path plus the user's original filename when it was recorded.
@@ -217,8 +244,6 @@ export function appendImagesInputTag(prompt: string, images: unknown): string {
     '</images_input>',
   ].join('\n');
 }
-
-const FILES_INPUT_TAG_PATTERN = /\s*<files_input>([\s\S]*?)<\/files_input>\s*/g;
 
 /**
  * Appends a provider-neutral file reference block to a prompt. Provider agents
@@ -288,22 +313,15 @@ export function parseFilesInputTag(text: string): {
     return { text, filePaths: [], attachments: [] };
   }
 
-  let lastMatch: RegExpExecArray | null = null;
-  FILES_INPUT_TAG_PATTERN.lastIndex = 0;
-  for (let match = FILES_INPUT_TAG_PATTERN.exec(text); match; match = FILES_INPUT_TAG_PATTERN.exec(text)) {
-    lastMatch = match;
-  }
-  if (!lastMatch) {
+  const block = cutLastTagBlock(text, 'files_input');
+  if (!block) {
     return { text, filePaths: [], attachments: [] };
   }
 
-  const attachments = parseNumberedImageEntries(lastMatch[1]);
-  const stripped = (
-    text.slice(0, lastMatch.index) + '\n' + text.slice(lastMatch.index + lastMatch[0].length)
-  ).trim();
+  const attachments = parseNumberedImageEntries(block.body);
 
   return {
-    text: stripped,
+    text: block.text,
     filePaths: attachments.map((attachment) => attachment.path),
     attachments,
   };
@@ -325,23 +343,15 @@ export function parseImagesInputTag(text: string): ParsedImagesInput {
     return { text, imagePaths: [], attachments: [] };
   }
 
-  let lastMatch: RegExpExecArray | null = null;
-  IMAGES_INPUT_TAG_PATTERN.lastIndex = 0;
-  for (let match = IMAGES_INPUT_TAG_PATTERN.exec(text); match; match = IMAGES_INPUT_TAG_PATTERN.exec(text)) {
-    lastMatch = match;
-  }
-  if (!lastMatch) {
+  const block = cutLastTagBlock(text, 'images_input');
+  if (!block) {
     return { text, imagePaths: [], attachments: [] };
   }
 
-  const attachments = parseNumberedImageEntries(lastMatch[1]);
-
-  const stripped = (
-    text.slice(0, lastMatch.index) + '\n' + text.slice(lastMatch.index + lastMatch[0].length)
-  ).trim();
+  const attachments = parseNumberedImageEntries(block.body);
 
   return {
-    text: stripped,
+    text: block.text,
     imagePaths: attachments.map((attachment) => attachment.path),
     attachments,
   };

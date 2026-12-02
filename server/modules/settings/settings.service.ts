@@ -31,6 +31,7 @@ type SettingsDependencies = {
     notifyUser(userId: number, event: unknown): void | Promise<void>;
   };
   pushSubscriptions: {
+    isAllowedEndpoint(endpoint: string): boolean;
     save(userId: number, endpoint: string, p256dh: string, auth: string): void;
     remove(endpoint: string): void;
   };
@@ -157,6 +158,12 @@ export function createSettingsService(dependencies: SettingsDependencies) {
         : {};
       const p256dh = requiredString(keys.p256dh, 'p256dh', 'PUSH_SUBSCRIPTION_REQUIRED');
       const auth = requiredString(keys.auth, 'auth', 'PUSH_SUBSCRIPTION_REQUIRED');
+      if (!dependencies.pushSubscriptions.isAllowedEndpoint(endpoint)) {
+        throw new AppError('This push endpoint is not allowed', {
+          code: 'PUSH_ENDPOINT_NOT_ALLOWED',
+          statusCode: 400,
+        });
+      }
       dependencies.pushSubscriptions.save(userId, endpoint, p256dh, auth);
 
       const currentPreferences = dependencies.notifications.getPreferences(userId);

@@ -4,47 +4,15 @@ import path from 'path';
 // cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution.
 import spawn from 'cross-spawn';
 
+import { buildPluginEnv } from './plugin-environment.service.js';
 import { scanPlugins, getPluginsConfig, getPluginDir } from './plugin-registry.service.js';
 
 // Map<pluginName, { process, port }>
 const runningPlugins = new Map();
-// Map<pluginName, Promise<port>> — in-flight start operations
+// Map<pluginName, { process, promise: Promise<port> }> — in-flight start operations
 const startingPlugins = new Map();
-
-/**
- * Build the environment handed to a plugin server subprocess.
- *
- * Intentionally minimal: only non-secret essentials, never the host's full
- * environment. On Windows a handful of system variables are required for any
- * child to bootstrap (Node itself, and any Python or CLI a plugin shells out
- * to). Without APPDATA a `pip install --user` tool cannot locate its
- * site-packages and fails to import; SystemRoot, PATHEXT and TEMP are needed to
- * resolve system DLLs, executable extensions and a temp directory. None of
- * these carry secrets, so the ones that are set get passed straight through.
- */
-function buildPluginEnv(name) {
-  const env = {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    NODE_ENV: process.env.NODE_ENV || 'production',
-    PLUGIN_NAME: name,
-  };
-
-  if (process.platform === 'win32') {
-    const WINDOWS_ESSENTIALS = [
-      'SystemRoot', 'windir', 'SystemDrive',
-      'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
-      'TEMP', 'TMP', 'PATHEXT',
-    ];
-    for (const key of WINDOWS_ESSENTIALS) {
-      if (process.env[key] !== undefined) {
-        env[key] = process.env[key];
-      }
-    }
-  }
-
-  return env;
-}
+// Processes told to stop before they reported ready
+const stoppingProcesses = new WeakSet();
 
 /**
  * Start a plugin's server subprocess.
@@ -58,18 +26,16 @@ export function startPluginServer(name, pluginDir, serverEntry) {
 
   // Coalesce concurrent starts for the same plugin
   if (startingPlugins.has(name)) {
-    return startingPlugins.get(name);
+    return startingPlugins.get(name).promise;
   }
 
+  const pluginProcess = spawn('node', [path.join(pluginDir, serverEntry)], {
+    cwd: pluginDir,
+    env: buildPluginEnv(name),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
   const startPromise = new Promise((resolve, reject) => {
-
-    const serverPath = path.join(pluginDir, serverEntry);
-
-    const pluginProcess = spawn('node', [serverPath], {
-      cwd: pluginDir,
-      env: buildPluginEnv(name),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
 
     let resolved = false;
     let stdout = '';
@@ -83,7 +49,8 @@ export function startPluginServer(name, pluginDir, serverEntry) {
     }, 10000);
 
     pluginProcess.stdout.on('data', (data) => {
-      if (resolved) return;
+      // A server that is being stopped must not be announced as running.
+      if (resolved || stoppingProcesses.has(pluginProcess)) return;
       stdout += data.toString();
 
       // Look for the JSON ready line
@@ -133,36 +100,40 @@ export function startPluginServer(name, pluginDir, serverEntry) {
     startingPlugins.delete(name);
   });
 
-  startingPlugins.set(name, startPromise);
+  startingPlugins.set(name, { process: pluginProcess, promise: startPromise });
   return startPromise;
 }
 
 /**
- * Stop a plugin's server subprocess.
+ * Stop a plugin's server subprocess, also one that has not reported ready yet.
  * Returns a Promise that resolves when the process has fully exited.
  */
 export function stopPluginServer(name) {
-  const entry = runningPlugins.get(name);
+  const entry = runningPlugins.get(name) ?? startingPlugins.get(name);
   if (!entry) return Promise.resolve();
+  const pluginProcess = entry.process;
+  stoppingProcesses.add(pluginProcess);
 
   return new Promise((resolve) => {
-    const cleanup = () => {
+    const finish = () => {
       clearTimeout(forceKillTimer);
-      runningPlugins.delete(name);
-      resolve();
+      if (runningPlugins.get(name)?.process === pluginProcess) {
+        runningPlugins.delete(name);
+      }
+      // The start of a server that was not ready ends with the process.
+      Promise.resolve(entry.promise).catch(() => undefined).then(() => resolve());
     };
-
-    entry.process.once('exit', cleanup);
-
-    entry.process.kill('SIGTERM');
 
     // Force kill after 5 seconds if still running
     const forceKillTimer = setTimeout(() => {
-      if (runningPlugins.has(name)) {
-        entry.process.kill('SIGKILL');
-        cleanup();
-      }
+      pluginProcess.kill('SIGKILL');
+      finish();
     }, 5000);
+
+    // A process that could not be started emits 'error' and never 'exit'.
+    pluginProcess.once('exit', finish);
+    pluginProcess.once('error', finish);
+    pluginProcess.kill('SIGTERM');
 
     console.log(`[Plugins] Server stopped for "${name}"`);
   });
@@ -186,11 +157,8 @@ export function isPluginRunning(name) {
  * Stop all running plugin servers (called on host shutdown).
  */
 export function stopAllPlugins() {
-  const stops = [];
-  for (const [name] of runningPlugins) {
-    stops.push(stopPluginServer(name));
-  }
-  return Promise.all(stops);
+  const names = new Set([...runningPlugins.keys(), ...startingPlugins.keys()]);
+  return Promise.all([...names].map((name) => stopPluginServer(name)));
 }
 
 /**
@@ -199,11 +167,11 @@ export function stopAllPlugins() {
  */
 export async function startEnabledPluginServers() {
   const plugins = scanPlugins();
-  const config = getPluginsConfig();
 
   for (const plugin of plugins) {
     if (!plugin.server) continue;
-    if (config[plugin.name]?.enabled === false) continue;
+    // Read again for each plugin: one can be disabled while an earlier one starts.
+    if (getPluginsConfig()[plugin.name]?.enabled === false) continue;
 
     const pluginDir = getPluginDir(plugin.name);
     if (!pluginDir) continue;

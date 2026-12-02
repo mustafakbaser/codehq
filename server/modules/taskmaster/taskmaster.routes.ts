@@ -14,15 +14,15 @@ import path from 'path';
 import express from 'express';
 
 import { WS_OPEN_STATE, connectedClients } from '@/modules/websocket/index.js';
+import { AppError } from '@/shared/utils.js';
 
+import type { createTaskmasterCliService } from './taskmaster-cli.service.js';
+import type { createTaskmasterDocumentsService } from './taskmaster-documents.service.js';
 import type { createTaskmasterService } from './taskmaster.service.js';
-// cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution — required
-// here since task-master/npx are .cmd shims on Windows.
 
 type TaskmasterRouterDependencies = {
-    fileSystem: typeof import('node:fs');
-    fileSystemPromises: typeof import('node:fs/promises');
-    spawnProcess: typeof import('cross-spawn').default;
+    cli: ReturnType<typeof createTaskmasterCliService>;
+    documents: ReturnType<typeof createTaskmasterDocumentsService>;
     resolveProjectPathById(projectId: string): string | null;
     taskmasterService: ReturnType<typeof createTaskmasterService>;
 };
@@ -70,115 +70,25 @@ function broadcastTaskMasterTasksUpdate(projectId, tasksData) {
  * only identifier we accept is the primary key of the `projects` table, so
  * every handler calls this helper and 404s when the id is unknown.
  */
-/** Creates Taskmaster routes around explicit filesystem, process, MCP, and project adapters. */
+/** Answers a failed request; an AppError carries its own status and is safe to show. */
+function sendTaskmasterError(res, label, error) {
+    if (!(error instanceof AppError)) {
+        console.error(`${label}:`, error);
+    }
+    res.status(error instanceof AppError ? error.statusCode : 500).json({
+        error: label,
+        message: error.message
+    });
+}
+
+/** Creates Taskmaster routes around explicit CLI, document, MCP, and project services. */
 export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencies): express.Router {
-    const fs = dependencies.fileSystem;
-    const fsPromises = dependencies.fileSystemPromises;
-    const spawn = dependencies.spawnProcess;
+    const { cli, documents } = dependencies;
     const taskmasterService = dependencies.taskmasterService;
     const resolveProjectPathFromId = async (projectId) => projectId
         ? dependencies.resolveProjectPathById(projectId)
         : null;
     const router = express.Router();
-
-    function runTaskmasterProcess(command, args, options, onComplete) {
-        const child = spawn(command, args, options);
-        let stdout = '';
-        let stderr = '';
-        let settled = false;
-
-        child.stdout.on('data', (data) => {
-            stdout += data.toString();
-        });
-        child.stderr.on('data', (data) => {
-            stderr += data.toString();
-        });
-
-        const settle = (code, error = null) => {
-            if (settled) return;
-            settled = true;
-            onComplete({ code, error, stdout, stderr });
-        };
-
-        child.once('error', (error) => settle(null, error));
-        child.once('close', (code) => settle(code));
-        return child;
-    }
-
-    /**
-     * Check if TaskMaster CLI is installed globally
-     * @returns {Promise<Object>} Installation status result
-     */
-    async function checkTaskMasterInstallation() {
-        return new Promise((resolve) => {
-            // Check if task-master command is available
-            const child = spawn('which', ['task-master'], {
-                stdio: ['ignore', 'pipe', 'pipe'],
-                shell: true
-            });
-
-            let output = '';
-            let errorOutput = '';
-
-            child.stdout.on('data', (data) => {
-                output += data.toString();
-            });
-
-            child.stderr.on('data', (data) => {
-                errorOutput += data.toString();
-            });
-
-            child.on('close', (code) => {
-                if (code === 0 && output.trim()) {
-                    // TaskMaster is installed, get version
-                    const versionChild = spawn('task-master', ['--version'], {
-                        stdio: ['ignore', 'pipe', 'pipe'],
-                        shell: true
-                    });
-
-                    let versionOutput = '';
-
-                    versionChild.stdout.on('data', (data) => {
-                        versionOutput += data.toString();
-                    });
-
-                    versionChild.on('close', (versionCode) => {
-                        resolve({
-                            isInstalled: true,
-                            installPath: output.trim(),
-                            version: versionCode === 0 ? versionOutput.trim() : 'unknown',
-                            reason: null
-                        });
-                    });
-
-                    versionChild.on('error', () => {
-                        resolve({
-                            isInstalled: true,
-                            installPath: output.trim(),
-                            version: 'unknown',
-                            reason: null
-                        });
-                    });
-                } else {
-                    resolve({
-                        isInstalled: false,
-                        installPath: null,
-                        version: null,
-                        reason: 'TaskMaster CLI not found in PATH'
-                    });
-                }
-            });
-
-            child.on('error', (error) => {
-                resolve({
-                    isInstalled: false,
-                    installPath: null,
-                    version: null,
-                    reason: `Error checking installation: ${error.message}`
-                });
-            });
-        });
-    }
 
     // API Routes
 
@@ -188,7 +98,7 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
      */
     router.get('/installation-status', async (req, res) => {
         try {
-            const installationStatus = await checkTaskMasterInstallation();
+            const installationStatus = await cli.getInstallationStatus();
 
             // Also check for MCP server configuration
             const mcpStatus = await taskmasterService.detectMcpServer();
@@ -254,24 +164,17 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            const taskMasterPath = path.join(projectPath, '.taskmaster');
-            const tasksFilePath = path.join(taskMasterPath, 'tasks', 'tasks.json');
-
-            // Check if tasks file exists
-            try {
-                await fsPromises.access(tasksFilePath);
-            } catch (error) {
-                return res.json({
-                    projectId,
-                    tasks: [],
-                    message: 'No tasks.json file found'
-                });
-            }
-
             // Read and parse tasks file
             try {
-                const tasksContent = await fsPromises.readFile(tasksFilePath, 'utf8');
-                const tasksData = JSON.parse(tasksContent);
+                const tasksFile = await documents.readTasksData(projectPath);
+                if (!tasksFile) {
+                    return res.json({
+                        projectId,
+                        tasks: [],
+                        message: 'No tasks.json file found'
+                    });
+                }
+                const tasksData = tasksFile.data;
 
                 let tasks = [];
                 let currentTag = 'master';
@@ -367,12 +270,8 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            const docsPath = path.join(projectPath, '.taskmaster', 'docs');
-
-            // Check if docs directory exists
-            try {
-                await fsPromises.access(docsPath, fs.constants.R_OK);
-            } catch (error) {
+            const prdFiles = await documents.listPrds(projectPath);
+            if (!prdFiles) {
                 return res.json({
                     projectId,
                     prdFiles: [],
@@ -380,47 +279,15 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            // Read directory and filter for PRD files
-            try {
-                const files = await fsPromises.readdir(docsPath);
-                const prdFiles = [];
-
-                for (const file of files) {
-                    const filePath = path.join(docsPath, file);
-                    const stats = await fsPromises.stat(filePath);
-
-                    if (stats.isFile() && (file.endsWith('.txt') || file.endsWith('.md'))) {
-                        prdFiles.push({
-                            name: file,
-                            path: path.relative(projectPath, filePath),
-                            size: stats.size,
-                            modified: stats.mtime.toISOString(),
-                            created: stats.birthtime.toISOString()
-                        });
-                    }
-                }
-
-                res.json({
-                    projectId,
-                    projectPath,
-                    prdFiles: prdFiles.sort((a, b) => new Date(b.modified) - new Date(a.modified)),
-                    timestamp: new Date().toISOString()
-                });
-
-            } catch (readError) {
-                console.error('Error reading docs directory:', readError);
-                return res.status(500).json({
-                    error: 'Failed to read PRD files',
-                    message: readError.message
-                });
-            }
+            res.json({
+                projectId,
+                projectPath,
+                prdFiles,
+                timestamp: new Date().toISOString()
+            });
 
         } catch (error) {
-            console.error('PRD list error:', error);
-            res.status(500).json({
-                error: 'Failed to list PRD files',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to list PRD files', error);
         }
     });
 
@@ -439,12 +306,10 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                     message: 'fileName and content are required'
                 });
             }
-
-            // Validate filename
-            if (!fileName.match(/^[\w\-. ]+\.(txt|md)$/)) {
+            if (typeof content !== 'string') {
                 return res.status(400).json({
-                    error: 'Invalid filename',
-                    message: 'Filename must end with .txt or .md and contain only alphanumeric characters, spaces, dots, and dashes'
+                    error: 'Invalid content',
+                    message: 'content must be a string'
                 });
             }
 
@@ -457,53 +322,16 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            const docsPath = path.join(projectPath, '.taskmaster', 'docs');
-            const filePath = path.join(docsPath, fileName);
-
-            // Ensure docs directory exists
-            try {
-                await fsPromises.mkdir(docsPath, { recursive: true });
-            } catch (error) {
-                console.error('Failed to create docs directory:', error);
-                return res.status(500).json({
-                    error: 'Failed to create directory',
-                    message: error.message
-                });
-            }
-
-            // Write the PRD file
-            try {
-                await fsPromises.writeFile(filePath, content, 'utf8');
-
-                // Get file stats
-                const stats = await fsPromises.stat(filePath);
-
-                res.json({
-                    projectId,
-                    projectPath,
-                    fileName,
-                    filePath: path.relative(projectPath, filePath),
-                    size: stats.size,
-                    created: stats.birthtime.toISOString(),
-                    modified: stats.mtime.toISOString(),
-                    message: 'PRD file saved successfully',
-                    timestamp: new Date().toISOString()
-                });
-
-            } catch (writeError) {
-                console.error('Failed to write PRD file:', writeError);
-                return res.status(500).json({
-                    error: 'Failed to write PRD file',
-                    message: writeError.message
-                });
-            }
+            res.json({
+                projectId,
+                projectPath,
+                ...await documents.writePrd(projectPath, fileName, content),
+                message: 'PRD file saved successfully',
+                timestamp: new Date().toISOString()
+            });
 
         } catch (error) {
-            console.error('PRD create/update error:', error);
-            res.status(500).json({
-                error: 'Failed to create/update PRD file',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to create/update PRD file', error);
         }
     });
 
@@ -523,49 +351,15 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            const filePath = path.join(projectPath, '.taskmaster', 'docs', fileName);
-
-            // Check if file exists
-            try {
-                await fsPromises.access(filePath, fs.constants.R_OK);
-            } catch (error) {
-                return res.status(404).json({
-                    error: 'PRD file not found',
-                    message: `File "${fileName}" does not exist`
-                });
-            }
-
-            // Read file content
-            try {
-                const content = await fsPromises.readFile(filePath, 'utf8');
-                const stats = await fsPromises.stat(filePath);
-
-                res.json({
-                    projectId,
-                    projectPath,
-                    fileName,
-                    filePath: path.relative(projectPath, filePath),
-                    content,
-                    size: stats.size,
-                    created: stats.birthtime.toISOString(),
-                    modified: stats.mtime.toISOString(),
-                    timestamp: new Date().toISOString()
-                });
-
-            } catch (readError) {
-                console.error('Failed to read PRD file:', readError);
-                return res.status(500).json({
-                    error: 'Failed to read PRD file',
-                    message: readError.message
-                });
-            }
+            res.json({
+                projectId,
+                projectPath,
+                ...await documents.readPrd(projectPath, fileName),
+                timestamp: new Date().toISOString()
+            });
 
         } catch (error) {
-            console.error('PRD read error:', error);
-            res.status(500).json({
-                error: 'Failed to read PRD file',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to read PRD file', error);
         }
     });
 
@@ -585,56 +379,39 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            // Check if TaskMaster is already initialized
-            const taskMasterPath = path.join(projectPath, '.taskmaster');
-            try {
-                await fsPromises.access(taskMasterPath, fs.constants.F_OK);
+            if (await documents.isInitialized(projectPath)) {
                 return res.status(400).json({
                     error: 'TaskMaster already initialized',
                     message: 'TaskMaster is already configured for this project'
                 });
-            } catch (error) {
-                // Directory doesn't exist, we can proceed
             }
 
-            // Run taskmaster init command
-            const initProcess = runTaskmasterProcess('npx', ['task-master', 'init'], {
-                cwd: projectPath,
-                stdio: ['pipe', 'pipe', 'pipe']
-            }, ({ code, error, stdout, stderr }) => {
-                if (code === 0) {
-                    // Broadcast TaskMaster project update via WebSocket. The
-                    // WebSocket payload keeps using `projectId` so the frontend
-                    // can match notifications against the current selection.
-                    broadcastTaskMasterProjectUpdate(projectId, { hasTaskmaster: true, status: 'initialized' });
+            // The input answers the automated prompts.
+            const { code, error, stdout, stderr } = await cli.run(projectPath, ['init'], 'yes\n');
+            if (code === 0) {
+                // Broadcast TaskMaster project update via WebSocket. The
+                // WebSocket payload keeps using `projectId` so the frontend
+                // can match notifications against the current selection.
+                broadcastTaskMasterProjectUpdate(projectId, { hasTaskmaster: true, status: 'initialized' });
 
-                    res.json({
-                        projectId,
-                        projectPath,
-                        message: 'TaskMaster initialized successfully',
-                        output: stdout,
-                        timestamp: new Date().toISOString()
-                    });
-                } else {
-                    console.error('TaskMaster init failed:', stderr);
-                    res.status(500).json({
-                        error: 'Failed to initialize TaskMaster',
-                        message: error?.message || stderr || stdout,
-                        code
-                    });
-                }
-            });
-
-            // Send 'yes' responses to automated prompts
-            initProcess.stdin.write('yes\n');
-            initProcess.stdin.end();
+                res.json({
+                    projectId,
+                    projectPath,
+                    message: 'TaskMaster initialized successfully',
+                    output: stdout,
+                    timestamp: new Date().toISOString()
+                });
+            } else {
+                console.error('TaskMaster init failed:', stderr);
+                res.status(500).json({
+                    error: 'Failed to initialize TaskMaster',
+                    message: error?.message || stderr || stdout,
+                    code
+                });
+            }
 
         } catch (error) {
-            console.error('TaskMaster init error:', error);
-            res.status(500).json({
-                error: 'Failed to initialize TaskMaster',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to initialize TaskMaster', error);
         }
     });
 
@@ -663,7 +440,7 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
             }
 
             // Build the task-master add-task command
-            const args = ['task-master-ai', 'add-task'];
+            const args = ['add-task'];
 
             if (prompt) {
                 args.push('--prompt', prompt);
@@ -680,45 +457,34 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 args.push('--dependencies', dependencies);
             }
 
-            // Run task-master add-task command
-            const addTaskProcess = runTaskmasterProcess('npx', args, {
-                cwd: projectPath,
-                stdio: ['pipe', 'pipe', 'pipe']
-            }, ({ code, error, stdout, stderr }) => {
-                console.log('Add task process completed with code:', code);
-                console.log('Stdout:', stdout);
-                console.log('Stderr:', stderr);
+            const { code, error, stdout, stderr } = await cli.run(projectPath, args);
+            console.log('Add task process completed with code:', code);
+            console.log('Stdout:', stdout);
+            console.log('Stderr:', stderr);
 
-                if (code === 0) {
-                    // Broadcast task update via WebSocket using the projectId so
-                    // clients subscribed to this project get notified immediately.
-                    broadcastTaskMasterTasksUpdate(projectId);
+            if (code === 0) {
+                // Broadcast task update via WebSocket using the projectId so
+                // clients subscribed to this project get notified immediately.
+                broadcastTaskMasterTasksUpdate(projectId);
 
-                    res.json({
-                        projectId,
-                        projectPath,
-                        message: 'Task added successfully',
-                        output: stdout,
-                        timestamp: new Date().toISOString()
-                    });
-                } else {
-                    console.error('Add task failed:', stderr);
-                    res.status(500).json({
-                        error: 'Failed to add task',
-                        message: error?.message || stderr || stdout,
-                        code
-                    });
-                }
-            });
-
-            addTaskProcess.stdin.end();
+                res.json({
+                    projectId,
+                    projectPath,
+                    message: 'Task added successfully',
+                    output: stdout,
+                    timestamp: new Date().toISOString()
+                });
+            } else {
+                console.error('Add task failed:', stderr);
+                res.status(500).json({
+                    error: 'Failed to add task',
+                    message: error?.message || stderr || stdout,
+                    code
+                });
+            }
 
         } catch (error) {
-            console.error('Add task error:', error);
-            res.status(500).json({
-                error: 'Failed to add task',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to add task', error);
         }
     });
 
@@ -740,79 +506,44 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
             }
 
             // If only updating status, use set-status command
-            if (status && Object.keys(req.body).length === 1) {
-                const setStatusProcess = runTaskmasterProcess('npx', ['task-master-ai', 'set-status', `--id=${taskId}`, `--status=${status}`], {
-                    cwd: projectPath,
-                    stdio: ['pipe', 'pipe', 'pipe']
-                }, ({ code, error, stdout, stderr }) => {
-                    if (code === 0) {
-                        // Broadcast task update via WebSocket
-                        broadcastTaskMasterTasksUpdate(projectId);
-
-                        res.json({
-                            projectId,
-                            projectPath,
-                            taskId,
-                            message: 'Task status updated successfully',
-                            output: stdout,
-                            timestamp: new Date().toISOString()
-                        });
-                    } else {
-                        console.error('Set task status failed:', stderr);
-                        res.status(500).json({
-                            error: 'Failed to update task status',
-                            message: error?.message || stderr || stdout,
-                            code
-                        });
-                    }
-                });
-
-                setStatusProcess.stdin.end();
-            } else {
+            const isStatusUpdate = Boolean(status) && Object.keys(req.body).length === 1;
+            const args = isStatusUpdate
+                ? ['set-status', `--id=${taskId}`, `--status=${status}`]
+                : ['update-task', `--id=${taskId}`];
+            if (!isStatusUpdate) {
                 // For other updates, use update-task command with a prompt describing the changes
                 const updates = [];
                 if (title) updates.push(`title: "${title}"`);
                 if (description) updates.push(`description: "${description}"`);
                 if (priority) updates.push(`priority: "${priority}"`);
                 if (details) updates.push(`details: "${details}"`);
+                args.push(`--prompt=Update task with the following changes: ${updates.join(', ')}`);
+            }
 
-                const prompt = `Update task with the following changes: ${updates.join(', ')}`;
+            const { code, error, stdout, stderr } = await cli.run(projectPath, args);
+            if (code === 0) {
+                // Broadcast task update via WebSocket
+                broadcastTaskMasterTasksUpdate(projectId);
 
-                const updateProcess = runTaskmasterProcess('npx', ['task-master-ai', 'update-task', `--id=${taskId}`, `--prompt=${prompt}`], {
-                    cwd: projectPath,
-                    stdio: ['pipe', 'pipe', 'pipe']
-                }, ({ code, error, stdout, stderr }) => {
-                    if (code === 0) {
-                        // Broadcast task update via WebSocket
-                        broadcastTaskMasterTasksUpdate(projectId);
-
-                        res.json({
-                            projectId,
-                            projectPath,
-                            taskId,
-                            message: 'Task updated successfully',
-                            output: stdout,
-                            timestamp: new Date().toISOString()
-                        });
-                    } else {
-                        console.error('Update task failed:', stderr);
-                        res.status(500).json({
-                            error: 'Failed to update task',
-                            message: error?.message || stderr || stdout,
-                            code
-                        });
-                    }
+                res.json({
+                    projectId,
+                    projectPath,
+                    taskId,
+                    message: isStatusUpdate ? 'Task status updated successfully' : 'Task updated successfully',
+                    output: stdout,
+                    timestamp: new Date().toISOString()
                 });
-
-                updateProcess.stdin.end();
+            } else {
+                console.error('Update task failed:', stderr);
+                res.status(500).json({
+                    error: isStatusUpdate ? 'Failed to update task status' : 'Failed to update task',
+                    message: error?.message || stderr || stdout,
+                    code
+                });
             }
 
         } catch (error) {
-            console.error('Update task error:', error);
-            res.status(500).json({
-                error: 'Failed to update task',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to update task', error);
         }
     });
 
@@ -833,20 +564,8 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
                 });
             }
 
-            const prdPath = path.join(projectPath, '.taskmaster', 'docs', fileName);
-
-            // Check if PRD file exists
-            try {
-                await fsPromises.access(prdPath, fs.constants.F_OK);
-            } catch (error) {
-                return res.status(404).json({
-                    error: 'PRD file not found',
-                    message: `File "${fileName}" does not exist in .taskmaster/docs/`
-                });
-            }
-
             // Build the command args
-            const args = ['task-master-ai', 'parse-prd', prdPath];
+            const args = ['parse-prd', await documents.resolvePrd(projectPath, fileName)];
 
             if (numTasks) {
                 args.push('--num-tasks', numTasks.toString());
@@ -858,41 +577,30 @@ export function createTaskmasterRouter(dependencies: TaskmasterRouterDependencie
 
             args.push('--research'); // Use research for better PRD parsing
 
-            // Run task-master parse-prd command
-            const parsePRDProcess = runTaskmasterProcess('npx', args, {
-                cwd: projectPath,
-                stdio: ['pipe', 'pipe', 'pipe']
-            }, ({ code, error, stdout, stderr }) => {
-                if (code === 0) {
-                    // Broadcast task update via WebSocket
-                    broadcastTaskMasterTasksUpdate(projectId);
+            const { code, error, stdout, stderr } = await cli.run(projectPath, args);
+            if (code === 0) {
+                // Broadcast task update via WebSocket
+                broadcastTaskMasterTasksUpdate(projectId);
 
-                    res.json({
-                        projectId,
-                        projectPath,
-                        prdFile: fileName,
-                        message: 'PRD parsed and tasks generated successfully',
-                        output: stdout,
-                        timestamp: new Date().toISOString()
-                    });
-                } else {
-                    console.error('Parse PRD failed:', stderr);
-                    res.status(500).json({
-                        error: 'Failed to parse PRD',
-                        message: error?.message || stderr || stdout,
-                        code
-                    });
-                }
-            });
-
-            parsePRDProcess.stdin.end();
+                res.json({
+                    projectId,
+                    projectPath,
+                    prdFile: fileName,
+                    message: 'PRD parsed and tasks generated successfully',
+                    output: stdout,
+                    timestamp: new Date().toISOString()
+                });
+            } else {
+                console.error('Parse PRD failed:', stderr);
+                res.status(500).json({
+                    error: 'Failed to parse PRD',
+                    message: error?.message || stderr || stdout,
+                    code
+                });
+            }
 
         } catch (error) {
-            console.error('Parse PRD error:', error);
-            res.status(500).json({
-                error: 'Failed to parse PRD',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to parse PRD', error);
         }
     });
 
@@ -1386,45 +1094,21 @@ Description of the business problem, data sources, and expected insights.
                 content = content.replace(new RegExp(placeholder.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'), 'g'), value);
             }
 
-            // Ensure .taskmaster/docs directory exists
-            const docsDir = path.join(projectPath, '.taskmaster', 'docs');
-            try {
-                await fsPromises.mkdir(docsDir, { recursive: true });
-            } catch (error) {
-                console.error('Failed to create docs directory:', error);
-            }
+            const { filePath } = await documents.writePrd(projectPath, fileName, content);
 
-            const filePath = path.join(docsDir, fileName);
-
-            // Write the template content to the file
-            try {
-                await fsPromises.writeFile(filePath, content, 'utf8');
-
-                res.json({
-                    projectId,
-                    projectPath,
-                    templateId,
-                    templateName: template.name,
-                    fileName,
-                    filePath: filePath,
-                    message: 'PRD template applied successfully',
-                    timestamp: new Date().toISOString()
-                });
-
-            } catch (writeError) {
-                console.error('Failed to write PRD template:', writeError);
-                return res.status(500).json({
-                    error: 'Failed to write PRD template',
-                    message: writeError.message
-                });
-            }
+            res.json({
+                projectId,
+                projectPath,
+                templateId,
+                templateName: template.name,
+                fileName,
+                filePath: path.join(projectPath, filePath),
+                message: 'PRD template applied successfully',
+                timestamp: new Date().toISOString()
+            });
 
         } catch (error) {
-            console.error('Apply template error:', error);
-            res.status(500).json({
-                error: 'Failed to apply PRD template',
-                message: error.message
-            });
+            sendTaskmasterError(res, 'Failed to apply PRD template', error);
         }
     });
 

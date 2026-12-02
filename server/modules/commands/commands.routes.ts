@@ -3,11 +3,13 @@ import path from "path";
 
 import express from "express";
 
-import { parseFrontMatter } from "../../shared/frontmatter.js";
+import { AppError } from "../../shared/utils.js";
+
+import type { createCommandFilesService } from "./commands-files.service.js";
 
 type CommandsRouterDependencies = {
   fileSystem: typeof import('node:fs/promises');
-  homeDirectory(): string;
+  files: ReturnType<typeof createCommandFilesService>;
   appRoot: string;
   models: typeof import('../providers/index.js').providerModelsService;
   runtime: {
@@ -39,7 +41,7 @@ function substituteCommandArguments(template: string, argumentsText: string, arg
 /** Creates Commands routes around explicit filesystem, model-catalog, and runtime adapters. */
 export function createCommandsRouter(dependencies: CommandsRouterDependencies): express.Router {
 const fs = dependencies.fileSystem;
-const os = { homedir: dependencies.homeDirectory };
+const commandFiles = dependencies.files;
 const APP_ROOT = dependencies.appRoot;
 const providerModelsService = dependencies.models;
 const process = dependencies.runtime;
@@ -110,76 +112,6 @@ const executeModelsCommand = async (args, context, modelsService) => {
     },
   };
 };
-
-/**
- * Recursively scan directory for command files (.md)
- * @param {string} dir - Directory to scan
- * @param {string} baseDir - Base directory for relative paths
- * @param {string} namespace - Namespace for commands (e.g., 'project', 'user')
- * @returns {Promise<Array>} Array of command objects
- */
-async function scanCommandsDirectory(dir, baseDir, namespace) {
-  const commands = [];
-
-  try {
-    // Check if directory exists
-    await fs.access(dir);
-
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-
-      if (entry.isDirectory()) {
-        // Recursively scan subdirectories
-        const subCommands = await scanCommandsDirectory(
-          fullPath,
-          baseDir,
-          namespace,
-        );
-        commands.push(...subCommands);
-      } else if (entry.isFile() && entry.name.endsWith(".md")) {
-        // Parse markdown file for metadata
-        try {
-          const content = await fs.readFile(fullPath, "utf8");
-          const { data: frontmatter, content: commandContent } =
-            parseFrontMatter(content);
-
-          // Calculate relative path from baseDir for command name
-          const relativePath = path.relative(baseDir, fullPath);
-          // Remove .md extension and convert to command name
-          const commandName =
-            "/" + relativePath.replace(/\.md$/, "").replace(/\\/g, "/");
-
-          // Extract description from frontmatter or first line of content
-          let description = frontmatter.description || "";
-          if (!description) {
-            const firstLine = commandContent.trim().split("\n")[0];
-            description = firstLine.replace(/^#+\s*/, "").trim();
-          }
-
-          commands.push({
-            name: commandName,
-            path: fullPath,
-            relativePath,
-            description,
-            namespace,
-            metadata: frontmatter,
-          });
-        } catch (err) {
-          console.error(`Error parsing command file ${fullPath}:`, err.message);
-        }
-      }
-    }
-  } catch (err) {
-    // Directory doesn't exist or can't be accessed - this is okay
-    if (err.code !== "ENOENT" && err.code !== "EACCES") {
-      console.error(`Error scanning directory ${dir}:`, err.message);
-    }
-  }
-
-  return commands;
-}
 
 /**
  * Built-in commands that are always available
@@ -484,24 +416,11 @@ router.post("/list", async (req, res) => {
 
     // Scan project-level commands (.claude/commands/)
     if (projectPath) {
-      const projectCommandsDir = path.join(projectPath, ".claude", "commands");
-      const projectCommands = await scanCommandsDirectory(
-        projectCommandsDir,
-        projectCommandsDir,
-        "project",
-      );
-      allCommands.push(...projectCommands);
+      allCommands.push(...await commandFiles.listProjectCommands(projectPath));
     }
 
     // Scan user-level commands (~/.claude/commands/)
-    const homeDir = os.homedir();
-    const userCommandsDir = path.join(homeDir, ".claude", "commands");
-    const userCommands = await scanCommandsDirectory(
-      userCommandsDir,
-      userCommandsDir,
-      "user",
-    );
-    allCommands.push(...userCommands);
+    allCommands.push(...await commandFiles.listUserCommands());
 
     // Separate built-in and custom commands
     const customCommands = allCommands.filter(
@@ -576,30 +495,10 @@ router.post("/execute", async (req, res) => {
       });
     }
 
-    // Load command content
-    // Security: validate commandPath is within allowed directories
-    {
-      const resolvedPath = path.resolve(commandPath);
-      const userBase = path.resolve(
-        path.join(os.homedir(), ".claude", "commands"),
-      );
-      const projectBase = context?.projectPath
-        ? path.resolve(path.join(context.projectPath, ".claude", "commands"))
-        : null;
-      const isUnder = (base) => {
-        const rel = path.relative(base, resolvedPath);
-        return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
-      };
-      if (!(isUnder(userBase) || (projectBase && isUnder(projectBase)))) {
-        return res.status(403).json({
-          error: "Access denied",
-          message: "Command must be in .claude/commands directory",
-        });
-      }
-    }
-    const content = await fs.readFile(commandPath, "utf8");
-    const { data: metadata, content: commandContent } =
-      parseFrontMatter(content);
+    const { metadata, content: commandContent } = await commandFiles.loadCommand(
+      commandPath,
+      context?.projectPath || null,
+    );
     // `$ARGUMENTS` gets the raw text typed after the command name (line breaks
     // and spacing kept, as in the Claude Code CLI). Clients that send only the
     // token list get the tokens joined with spaces.
@@ -615,6 +514,12 @@ router.post("/execute", async (req, res) => {
       hasBashCommands: processedContent.includes("!"),
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        error: error.statusCode === 403 ? "Access denied" : "Failed to execute command",
+        message: error.message,
+      });
+    }
     if (error.code === "ENOENT") {
       return res.status(404).json({
         error: "Command not found",

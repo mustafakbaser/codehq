@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import express from 'express';
 
+import { createCommandFilesService } from '../commands-files.service.js';
 import { createCommandsRouter } from '../commands.routes.js';
 
 /**
@@ -47,7 +48,7 @@ async function executeCommand(
     fileSystem: {
       readFile: async () => JSON.stringify({ name: 'claude-code-ui', version: '0.0.0-test' }),
     } as unknown as typeof import('node:fs/promises'),
-    homeDirectory: () => '/home/test',
+    files: createCommandFilesService({ homeDirectory: () => '/home/test' }),
     appRoot: '/app',
     models: createModelsService(sessionModels) as never,
     runtime: {

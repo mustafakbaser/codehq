@@ -1,11 +1,10 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { sessionSynchronizerService } from '@/modules/providers/index.js';
 import { WS_OPEN_STATE, connectedClients } from '@/modules/websocket/index.js';
 import type { RealtimeClientConnection, SessionForkAncestor } from '@/shared/types.js';
-import { AppError } from '@/shared/utils.js';
+import { AppError, readRegularFile } from '@/shared/utils.js';
 
 type SessionSummary = {
   id: string;
@@ -79,6 +78,11 @@ export type ProjectSessionsPageApiView = {
 const DEFAULT_PROJECT_SESSIONS_PAGE_SIZE = 20;
 const MAX_PROJECT_SESSIONS_PAGE_SIZE = 200;
 
+const MAX_PACKAGE_JSON_BYTES = 1024 * 1024;
+
+// npm itself allows at most 214 characters in a package name.
+const MAX_PACKAGE_NAME_LENGTH = 214;
+
 /**
  * Generate better display name from path.
  */
@@ -89,12 +93,16 @@ export async function generateDisplayName(projectName: string, actualProjectDir:
   // Try to read package.json from the project path.
   try {
     const packageJsonPath = path.join(projectPath, 'package.json');
-    const packageData = await fs.readFile(packageJsonPath, 'utf8');
-    const packageJson = JSON.parse(packageData) as { name?: string };
+    const packageData = (await readRegularFile(packageJsonPath, MAX_PACKAGE_JSON_BYTES)).toString('utf8');
+    const packageName = (JSON.parse(packageData) as { name?: unknown }).name;
 
-    // Return the name from package.json if it exists.
-    if (packageJson.name) {
-      return packageJson.name;
+    // The file belongs to the repository, so its name may be anything.
+    if (
+      typeof packageName === 'string'
+      && packageName.trim()
+      && packageName.length <= MAX_PACKAGE_NAME_LENGTH
+    ) {
+      return packageName;
     }
   } catch {
     // Fall back to path-based naming if package.json doesn't exist or can't be read.

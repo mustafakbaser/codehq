@@ -7,7 +7,7 @@ import type { PreviewKind } from '@/shared/types';
 
 
 // Single source of truth: every extension the browser can preview, mapped to the
-// MIME type we apply when the server response has a missing/generic Content-Type.
+// MIME type its blob is given, whatever Content-Type the server sends.
 // The preview kind is derived from the MIME type so the two never drift apart.
 // Formats browsers generally can't play (avi, mkv, flv, wmv) are intentionally
 // absent and keep the binary fallback.
@@ -58,7 +58,6 @@ export const getPreviewKind = (filename: string): PreviewKind | null => {
   return mime ? kindForMime(mime) : null;
 };
 
-// MIME type to fall back to when the server returns no/generic Content-Type.
-// Returns undefined for non-previewable extensions.
+// MIME type a previewed file's blob is given. Undefined for non-previewable extensions.
 export const getPreviewMimeType = (filename: string): string | undefined =>
   EXTENSION_MIME[extensionOf(filename)];

@@ -35,6 +35,9 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
+  // Why the last load failed. The buffer then holds a message instead of the
+  // file, so a save must not write it over the file that could not be read.
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Some binaries (images, PDFs, audio, video) can be rendered natively, so the
   // editor shows an inline preview instead of the generic binary placeholder.
   const previewKind = getPreviewKind(file.name);
@@ -66,6 +69,7 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
       try {
         setLoading(true);
         setIsBinary(false);
+        setLoadError(null);
         // Any save still in flight or failed belongs to the previous file.
         setSaving(false);
         setSaveError(null);
@@ -114,6 +118,8 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
         }
         const message = getErrorMessage(error);
         console.error('Error loading file:', error);
+        // A missing file can still be created by saving.
+        setLoadError((error as { status?: number }).status === 404 ? null : message);
         applyLoadedContent(`// Error loading file: ${message}\n// File: ${fileName}\n// Path: ${filePath}`);
       } finally {
         if (!isStaleLoad()) {
@@ -129,6 +135,11 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
     // Preview-only and binary files have no editable text buffer; never write
     // them back (e.g. via Cmd/Ctrl+S) or we'd corrupt the file on disk.
     if (previewKind || isBinaryFile(fileName)) {
+      return;
+    }
+
+    if (loadError !== null) {
+      setSaveError(loadError);
       return;
     }
 
@@ -181,7 +192,7 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
         setSaving(false);
       }
     }
-  }, [content, filePath, fileProjectId, previewKind, fileName]);
+  }, [content, filePath, fileProjectId, loadError, previewKind, fileName]);
 
   const handleDownload = useCallback(() => {
     downloadBlob(new Blob([content], { type: 'text/plain' }), file.name);

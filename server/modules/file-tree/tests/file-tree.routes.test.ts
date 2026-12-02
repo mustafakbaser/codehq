@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 
 import express, { type RequestHandler } from 'express';
 
 import { createFileTreeRouter } from '@/modules/file-tree/file-tree.routes.js';
 import type { FileTreeServices } from '@/shared/types.js';
+import { AppError } from '@/shared/utils.js';
 
 function createFakeServices(overrides: Partial<FileTreeServices> = {}): FileTreeServices {
   const unexpectedOperation = async (): Promise<never> => {
@@ -154,4 +156,61 @@ test('create route rejects invalid entry types without calling the service', asy
   });
 
   assert.equal(createCalled, false);
+});
+
+test('raw content is never sniffed or run as a document in the application origin', async () => {
+  for (const [contentType, disposition] of [
+    ['text/html', 'attachment'],
+    ['image/svg+xml', 'attachment'],
+    ['application/xml', 'attachment'],
+    ['application/xhtml+xml; charset=utf-8', 'attachment'],
+    ['audio/mpeg', null],
+    ['application/pdf', null],
+  ] as const) {
+    const services = createFakeServices({
+      openFile: async () => ({ contentType, stream: Readable.from([Buffer.from('bytes')]) }),
+    });
+    await withFileTreeServer(services, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/file-tree/projects/project-1/files/content?path=a`);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(response.headers.get('content-security-policy') ?? '', /sandbox/);
+      assert.equal(response.headers.get('content-disposition'), disposition);
+      assert.equal(await response.text(), 'bytes');
+    });
+  }
+});
+
+test('raw content reports a read failure that happens before the first byte', async () => {
+  const services = createFakeServices({
+    openFile: async () => ({
+      contentType: 'text/html',
+      stream: new Readable({
+        read() {
+          this.destroy(new AppError('Not a regular file', { code: 'NOT_REGULAR_FILE', statusCode: 422 }));
+        },
+      }),
+    }),
+  });
+  await withFileTreeServer(services, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/file-tree/projects/project-1/files/content?path=a`);
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { error: 'Not a regular file' });
+  });
+});
+
+test('the file stream is destroyed when the client goes away', async () => {
+  const stream = new Readable({ read() { this.push(Buffer.alloc(64 * 1024)); } });
+  const services = createFakeServices({
+    openFile: async () => ({ contentType: 'video/mp4', stream }),
+  });
+  await withFileTreeServer(services, async (baseUrl) => {
+    const controller = new AbortController();
+    const response = await fetch(`${baseUrl}/api/file-tree/projects/project-1/files/content?path=a`, {
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200);
+    const closed = once(stream, 'close');
+    controller.abort();
+    await closed;
+  });
 });

@@ -5,9 +5,15 @@ import os from 'os';
 
 import { spawn } from 'cross-spawn';
 
+import { createGitRunner, resolveGitExecutable } from '@/modules/git/index.js';
+import { resolveExecutable } from '@/shared/utils.js';
+
+import { buildPluginNpmEnv } from './plugin-environment.service.js';
 import {
   createPluginGitError, createPluginGitSpawnError, getPluginGitSpawnOptions, stopPluginGitOnServerExit,
 } from './plugin-git.service.js';
+
+const runGit = createGitRunner(spawn);
 
 const PLUGINS_DIR = path.join(os.homedir(), '.claude-code-ui', 'plugins');
 const PLUGINS_CONFIG_PATH = path.join(os.homedir(), '.claude-code-ui', 'plugins.json');
@@ -23,7 +29,7 @@ function sanitizeRepoUrl(raw) {
     return u.toString().replace(/\/$/, '');
   } catch {
     // Not a parseable URL (e.g. SSH shorthand) — strip user:pass@ segment
-    return raw.replace(/\/\/[^@/]+@/, '//');
+    return raw.replace(/\/\/[^/]*@/, '//');
   }
 }
 const ALLOWED_TYPES = ['react', 'module'];
@@ -31,7 +37,8 @@ const ALLOWED_SLOTS = ['tab'];
 
 export function getPluginsDir() {
   if (!fs.existsSync(PLUGINS_DIR)) {
-    fs.mkdirSync(PLUGINS_DIR, { recursive: true });
+    // Checkouts can hold a clone URL with credentials.
+    fs.mkdirSync(PLUGINS_DIR, { recursive: true, mode: 0o700 });
   }
   return PLUGINS_DIR;
 }
@@ -108,53 +115,84 @@ export function validateManifest(manifest) {
   return { valid: true };
 }
 
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const BUILD_TIMEOUT_MS = 60_000;
 
-/** Run `npm run build` if the plugin's package.json declares a build script. */
-function runBuildIfNeeded(dir, packageJsonPath, onSuccess, onError) {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
-    if (!pkg.scripts?.build) {
-      return onSuccess();
-    }
-  } catch {
-    return onSuccess(); // Unreadable package.json — skip build
+/** Ends npm and everything it started. */
+function killProcessTree(child) {
+  if (child.pid === undefined) return;
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill());
+    return;
   }
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // The group is already gone.
+  }
+}
 
-  const buildProcess = spawn('npm', ['run', 'build'], {
-    cwd: dir,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  let stderr = '';
-  let settled = false;
-
-  const timer = setTimeout(() => {
-    if (settled) return;
-    settled = true;
-    buildProcess.removeAllListeners();
-    buildProcess.kill();
-    onError(new Error('npm run build timed out'));
-  }, BUILD_TIMEOUT_MS);
-
-  buildProcess.stderr.on('data', (data) => { stderr += data.toString(); });
-
-  buildProcess.on('close', (code) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    if (code !== 0) {
-      return onError(new Error(`npm run build failed (exit code ${code}): ${stderr.trim()}`));
+/** Runs one npm command in a plugin's directory with the minimal environment; rejects when it fails or takes too long. */
+function runPluginNpm(dir, args, step, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const label = `npm ${args[0] === 'run' ? args.slice(0, 2).join(' ') : args[0]}`;
+    const npm = resolveExecutable('npm', { excludeDirectory: dir });
+    if (!npm && process.platform === 'win32') {
+      return reject(new Error(`Failed to start ${label}: npm was not found on PATH`));
     }
-    onSuccess();
-  });
+    const npmProcess = spawn(npm ?? 'npm', args, {
+      cwd: dir,
+      env: buildPluginNpmEnv(step),
+      stdio: ['ignore', 'ignore', 'pipe'],
+      // A group of its own, so a timeout can end what the script started too.
+      detached: process.platform !== 'win32',
+    });
+    stopPluginGitOnServerExit(npmProcess);
 
-  buildProcess.on('error', (err) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    onError(new Error(`Failed to spawn build: ${err.message}`));
+    let stderr = '';
+    let settled = false;
+    const settle = (finish) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      finish();
+    };
+    const timer = setTimeout(() => settle(() => {
+      killProcessTree(npmProcess);
+      reject(new Error(`${label} timed out`));
+    }), timeoutMs);
+
+    // Only the end is shown.
+    npmProcess.stderr.on('data', (data) => { stderr = (stderr + data.toString()).slice(-16_000); });
+    npmProcess.on('error', (err) => settle(() => reject(new Error(`Failed to start ${label}: ${err.message}`))));
+    npmProcess.on('close', (code) => settle(() => {
+      if (code === 0) resolve();
+      else reject(new Error(`${label} failed (exit code ${code}): ${stderr.trim()}`));
+    }));
   });
+}
+
+/**
+ * Installs a plugin's dependencies and runs its build script, if it has them.
+ * --ignore-scripts skips the install hooks of the plugin and its dependencies.
+ * It does not keep plugin code from running: the build script is the plugin's
+ * own, and so is the server started later.
+ */
+async function installAndBuildPlugin(dir) {
+  const packageJsonPath = path.join(dir, 'package.json');
+  if (!fs.existsSync(packageJsonPath)) return;
+
+  await runPluginNpm(dir, ['install', '--ignore-scripts'], 'install', INSTALL_TIMEOUT_MS);
+
+  let hasBuildScript = false;
+  try {
+    hasBuildScript = Boolean(JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')).scripts?.build);
+  } catch {
+    // Unreadable package.json — skip build
+  }
+  if (hasBuildScript) {
+    await runPluginNpm(dir, ['run', 'build'], 'build', BUILD_TIMEOUT_MS);
+  }
 }
 
 export function scanPlugins() {
@@ -250,6 +288,9 @@ export function resolvePluginAssetPath(name, assetPath) {
   if (!pluginDir) return null;
 
   const resolved = path.resolve(pluginDir, assetPath);
+  // Dot files are not part of what a plugin serves; .git/config can hold a clone credential.
+  const isDotPath = (root, target) => path.relative(root, target).split(path.sep).some((part) => part.startsWith('.'));
+  if (isDotPath(pluginDir, resolved)) return null;
 
   // Prevent path traversal — canonicalize via realpath to defeat symlink bypasses
   if (!fs.existsSync(resolved)) return null;
@@ -259,6 +300,7 @@ export function resolvePluginAssetPath(name, assetPath) {
   if (!realResolved.startsWith(realPluginDir + path.sep) && realResolved !== realPluginDir) {
     return null;
   }
+  if (isDotPath(realPluginDir, realResolved)) return null;
 
   return realResolved;
 }
@@ -292,6 +334,13 @@ export function installPluginFromGit(url) {
       return reject(new Error(`Plugin directory "${repoName}" already exists`));
     }
 
+    let git;
+    try {
+      git = resolveGitExecutable();
+    } catch (err) {
+      return reject(createPluginGitSpawnError('install', err));
+    }
+
     // Clone into a temp directory so scanPlugins() never sees a partially-installed plugin
     const tempDir = fs.mkdtempSync(path.join(pluginsDir, `.tmp-${repoName}-`));
 
@@ -309,7 +358,7 @@ export function installPluginFromGit(url) {
       resolve(manifest);
     };
 
-    const gitProcess = spawn('git', ['clone', '--depth', '1', '--', url, tempDir], {
+    const gitProcess = spawn(git, ['clone', '--depth', '1', '--', url, tempDir], {
       stdio: ['ignore', 'pipe', 'pipe'],
       ...getPluginGitSpawnOptions(),
     });
@@ -357,30 +406,10 @@ export function installPluginFromGit(url) {
         return reject(new Error(`A plugin named "${manifest.name}" is already installed (in "${existing.dirName}")`));
       }
 
-      // Run npm install if package.json exists.
-      // --ignore-scripts prevents postinstall hooks from executing arbitrary code.
-      const packageJsonPath = path.join(tempDir, 'package.json');
-      if (fs.existsSync(packageJsonPath)) {
-        const npmProcess = spawn('npm', ['install', '--ignore-scripts'], {
-          cwd: tempDir,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-
-        npmProcess.on('close', (npmCode) => {
-          if (npmCode !== 0) {
-            cleanupTemp();
-            return reject(new Error(`npm install for ${repoName} failed (exit code ${npmCode})`));
-          }
-          runBuildIfNeeded(tempDir, packageJsonPath, () => finalize(manifest), (err) => { cleanupTemp(); reject(err); });
-        });
-
-        npmProcess.on('error', (err) => {
-          cleanupTemp();
-          reject(err);
-        });
-      } else {
-        finalize(manifest);
-      }
+      installAndBuildPlugin(tempDir).then(() => finalize(manifest), (err) => {
+        cleanupTemp();
+        reject(err);
+      });
     });
 
     gitProcess.on('error', (err) => {
@@ -392,15 +421,40 @@ export function installPluginFromGit(url) {
   });
 }
 
-export function updatePluginFromGit(name) {
+/**
+ * The manifest of a plugin after a pull. It must keep its name: settings, the
+ * enabled flag and secrets are stored by name, so a renamed plugin would take
+ * over those of another one.
+ */
+function readUpdatedManifest(pluginDir, name) {
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'manifest.json'), 'utf-8'));
+  } catch {
+    throw new Error('manifest.json is not valid JSON after update');
+  }
+
+  const validation = validateManifest(manifest);
+  if (!validation.valid) {
+    throw new Error(`Invalid manifest after update: ${validation.error}`);
+  }
+  if (manifest.name !== name) {
+    throw new Error(`The update renames the plugin to "${manifest.name}" and was not applied. Uninstall "${name}" and install the plugin again.`);
+  }
+  return manifest;
+}
+
+function pullPlugin(pluginDir) {
   return new Promise((resolve, reject) => {
-    const pluginDir = getPluginDir(name);
-    if (!pluginDir) {
-      return reject(new Error(`Plugin "${name}" not found`));
+    let git;
+    try {
+      git = resolveGitExecutable();
+    } catch (err) {
+      return reject(createPluginGitSpawnError('update', err));
     }
 
     // Only fast-forward to avoid silent divergence
-    const gitProcess = spawn('git', ['pull', '--ff-only', '--'], {
+    const gitProcess = spawn(git, ['pull', '--ff-only', '--'], {
       cwd: pluginDir,
       stdio: ['ignore', 'pipe', 'pipe'],
       ...getPluginGitSpawnOptions(),
@@ -419,38 +473,7 @@ export function updatePluginFromGit(name) {
         console.error(`[Plugins] git pull failed (exit code ${code}, ${error.code}):\n${error.details.gitOutput}`);
         return reject(error);
       }
-
-      // Re-validate manifest after update
-      const manifestPath = path.join(pluginDir, 'manifest.json');
-      let manifest;
-      try {
-        manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-      } catch {
-        return reject(new Error('manifest.json is not valid JSON after update'));
-      }
-
-      const validation = validateManifest(manifest);
-      if (!validation.valid) {
-        return reject(new Error(`Invalid manifest after update: ${validation.error}`));
-      }
-
-      // Re-run npm install if package.json exists
-      const packageJsonPath = path.join(pluginDir, 'package.json');
-      if (fs.existsSync(packageJsonPath)) {
-        const npmProcess = spawn('npm', ['install', '--ignore-scripts'], {
-          cwd: pluginDir,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        npmProcess.on('close', (npmCode) => {
-          if (npmCode !== 0) {
-            return reject(new Error(`npm install for ${name} failed (exit code ${npmCode})`));
-          }
-          runBuildIfNeeded(pluginDir, packageJsonPath, () => resolve(manifest), (err) => reject(err));
-        });
-        npmProcess.on('error', (err) => reject(err));
-      } else {
-        resolve(manifest);
-      }
+      resolve();
     });
 
     gitProcess.on('error', (err) => {
@@ -459,6 +482,34 @@ export function updatePluginFromGit(name) {
       reject(createPluginGitSpawnError('update', err));
     });
   });
+}
+
+export async function updatePluginFromGit(name) {
+  const pluginDir = getPluginDir(name);
+  if (!pluginDir) {
+    throw new Error(`Plugin "${name}" not found`);
+  }
+
+  const previousCommit = await runGit(['rev-parse', 'HEAD'], { cwd: pluginDir })
+    .then(({ stdout }) => stdout.trim(), () => null);
+  await pullPlugin(pluginDir);
+
+  let manifest;
+  try {
+    manifest = readUpdatedManifest(pluginDir, name);
+  } catch (err) {
+    // The pulled version must not stay on disk, where the next scan would load
+    // it. --keep leaves local changes alone.
+    if (previousCommit) {
+      await runGit(['reset', '--keep', previousCommit], { cwd: pluginDir, mode: 'user' }).catch((resetError) => {
+        console.error(`[Plugins] Could not undo the update of "${name}":`, resetError.message);
+      });
+    }
+    throw err;
+  }
+
+  await installAndBuildPlugin(pluginDir);
+  return manifest;
 }
 
 export async function uninstallPlugin(name) {

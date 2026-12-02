@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import fs from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import test from 'node:test';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
 
 import express from 'express';
 
+import { createCommandFilesService } from '../commands-files.service.js';
 import { createCommandsRouter } from '../commands.routes.js';
 
 /**
@@ -13,25 +17,29 @@ import { createCommandsRouter } from '../commands.routes.js';
  * and `$`-sequences in the typed text were expanded by `String#replace`.
  */
 
-const CUSTOM_COMMAND_PATH = '/home/test/.claude/commands/echo.md';
+let homeDirectory: string;
+let customCommandPath: string;
+
+before(async () => {
+  homeDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'custom-commands-'));
+  customCommandPath = path.join(homeDirectory, '.claude', 'commands', 'echo.md');
+  await fs.mkdir(path.dirname(customCommandPath), { recursive: true });
+});
+
+after(() => fs.rm(homeDirectory, { recursive: true, force: true }));
 
 /**
  * Runs a custom command whose file holds `template`, posting `body` the way
- * the composer does. The custom-command branch reads the file through the
- * injected filesystem, so no real `.claude/commands` directory is needed.
+ * the composer does.
  */
 async function executeCustomCommand(
   template: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  await fs.writeFile(customCommandPath, template);
   const router = createCommandsRouter({
-    fileSystem: {
-      readFile: async (filePath: string) => {
-        assert.equal(filePath, CUSTOM_COMMAND_PATH);
-        return template;
-      },
-    } as unknown as typeof import('node:fs/promises'),
-    homeDirectory: () => '/home/test',
+    fileSystem: {} as typeof import('node:fs/promises'),
+    files: createCommandFilesService({ homeDirectory: () => homeDirectory }),
     appRoot: '/app',
     // Custom commands never consult the model catalog.
     models: {} as never,
@@ -48,7 +56,7 @@ async function executeCustomCommand(
     const address = server.address() as AddressInfo;
     const response = await fetch(`http://127.0.0.1:${address.port}/api/commands/execute`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ commandName: '/echo', commandPath: CUSTOM_COMMAND_PATH, context: {}, ...body }),
+      body: JSON.stringify({ commandName: '/echo', commandPath: customCommandPath, context: {}, ...body }),
     });
     assert.equal(response.status, 200);
     return await response.json() as Record<string, unknown>;
