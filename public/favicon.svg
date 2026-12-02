@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
   <!-- Larger than in the logo, and on even pixels, so it stays sharp at 16px. -->
-  <rect width="32" height="32" rx="6" fill="#1b1a3f" />
-  <path fill="#f8f7ff" d="M4 4h2v4h4V4h2v8h8V4h2v4h4V4h2v24h-8V18h-8v10H4z" /><path fill="#ffb224" d="M14 20h4v8h-4z" />
+  <rect width="32" height="32" rx="6" fill="#2e2a27" />
+  <path fill="#faf9f5" d="M4 4h2v4h4V4h2v8h8V4h2v4h4V4h2v24h-8V18h-8v10H4z" /><path fill="#d97757" d="M14 20h4v8h-4z" />
 </svg>

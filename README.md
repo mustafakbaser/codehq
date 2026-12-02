@@ -7,9 +7,9 @@
 **Headquarters for your coding agents.**<br>
 Start, follow and steer Claude Code, Codex, Cursor and OpenCode sessions on your own machine, from any device.
 
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-2b2a5e)](LICENSE)
-[![Node.js 22+](https://img.shields.io/badge/node-22%2B-2b2a5e?logo=nodedotjs&logoColor=white)](.nvmrc)
-[![Based on CloudCLI UI](https://img.shields.io/badge/based%20on-CloudCLI%20UI-ffb224)](https://github.com/siteboon/claudecodeui)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-453f3a)](LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/node-22%2B-453f3a?logo=nodedotjs&logoColor=white)](.nvmrc)
+[![Based on CloudCLI UI](https://img.shields.io/badge/based%20on-CloudCLI%20UI-d97757)](https://github.com/siteboon/claudecodeui)
 
 **English** · [Türkçe](docs/README.tr.md)
 

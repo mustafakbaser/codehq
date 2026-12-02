@@ -7,9 +7,9 @@
 **Kodlama ajanlarınızın karargâhı.**<br>
 Kendi bilgisayarınızdaki Claude Code, Codex, Cursor ve OpenCode oturumlarını her cihazdan başlatın, izleyin, yönetin.
 
-[![Lisans: AGPL-3.0-or-later](https://img.shields.io/badge/lisans-AGPL--3.0--or--later-2b2a5e)](../LICENSE)
-[![Node.js 22+](https://img.shields.io/badge/node-22%2B-2b2a5e?logo=nodedotjs&logoColor=white)](../.nvmrc)
-[![CloudCLI UI tabanlı](https://img.shields.io/badge/temel-CloudCLI%20UI-ffb224)](https://github.com/siteboon/claudecodeui)
+[![Lisans: AGPL-3.0-or-later](https://img.shields.io/badge/lisans-AGPL--3.0--or--later-453f3a)](../LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/node-22%2B-453f3a?logo=nodedotjs&logoColor=white)](../.nvmrc)
+[![CloudCLI UI tabanlı](https://img.shields.io/badge/temel-CloudCLI%20UI-d97757)](https://github.com/siteboon/claudecodeui)
 
 [English](../README.md) · **Türkçe**
 

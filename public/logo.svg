@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
   <!-- A fortress that reads as an H, with a terminal cursor lit in its gate. -->
-  <defs><linearGradient id="night" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#2b2a5e" /><stop offset="1" stop-color="#12112b" /></linearGradient></defs>
+  <defs><linearGradient id="night" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#453f3a" /><stop offset="1" stop-color="#1f1c1a" /></linearGradient></defs>
   <rect width="32" height="32" rx="7.5" fill="url(#night)" />
-  <g transform="translate(3 3) scale(0.8125)"><path fill="#f8f7ff" d="M4 4h2v4h4V4h2v8h8V4h2v4h4V4h2v24h-8V18h-8v10H4z" /><path fill="#ffb224" d="M14 20h4v8h-4z" /></g>
+  <!-- Keeps the edge visible on dark pages. -->
+  <rect x="0.125" y="0.125" width="31.75" height="31.75" rx="7.375" stroke="#fff" stroke-opacity="0.18" stroke-width="0.25" />
+  <g transform="translate(3 3) scale(0.8125)"><path fill="#faf9f5" d="M4 4h2v4h4V4h2v8h8V4h2v4h4V4h2v24h-8V18h-8v10H4z" /><path fill="#d97757" d="M14 20h4v8h-4z" /></g>
 </svg>
