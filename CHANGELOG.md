@@ -2,7 +2,7 @@
 
 All notable changes to CodeHQ are documented in this file. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.1.0 (2026-12-02)
 
 ### Improvements
 
