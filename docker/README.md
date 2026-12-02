@@ -32,7 +32,7 @@ sbx secret set -g anthropic
 npx @cloudcli-ai/cloudcli@latest sandbox ~/my-project
 ```
 
-Open **http://localhost:3001**. Set a password on first visit. Start building.
+Open **http://localhost:3001**. Set a password of at least 12 characters on first visit. Start building.
 
 ### Using a different agent
 

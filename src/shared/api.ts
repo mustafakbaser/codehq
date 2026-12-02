@@ -44,7 +44,8 @@ export const authenticatedFetch = (
     },
   }).then((response) => {
     const refreshedToken = response.headers.get('X-Refreshed-Token');
-    if (refreshedToken) {
+    // A request still in flight at sign-out must not sign the user back in.
+    if (refreshedToken && (!token || localStorage.getItem('auth-token'))) {
       storeAuthToken(refreshedToken);
     }
     // Belt and braces for any path that still reaches a cached response: only a
@@ -212,6 +213,14 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
     refresh: () => post('/api/auth/refresh'),
+    // Not through `authenticatedFetch`: the token is being given up, so neither a
+    // refreshed one nor a "session expired" answer may reach the session. Takes
+    // the token because the caller clears it from storage right away.
+    logout: (token: string) => fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      keepalive: true,
+    }),
     user: () => get('/api/auth/user'),
   },
 

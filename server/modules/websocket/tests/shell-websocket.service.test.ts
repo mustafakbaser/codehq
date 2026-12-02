@@ -122,6 +122,142 @@ test('shell output detects and normalizes a wrapped authentication URL', () => {
   pty.emitExit();
 });
 
+function countAuthUrlFrames(socket: ReturnType<typeof createFakeSocket>): number {
+  return socket.frames.filter((frame) => (JSON.parse(frame) as { type: string }).type === 'auth_url').length;
+}
+
+test('many bare URL lines announce a bounded number of URLs per chunk', () => {
+  const pty = createFakePty();
+  const socket = createFakeSocket();
+  handleShellConnection(socket as never, {
+    resolveProviderSessionId: () => null,
+    spawnPty: () => pty as never,
+  });
+  socket.emit('message', JSON.stringify({
+    type: 'init',
+    projectPath: process.cwd(),
+    sessionId: `url-lines-${Date.now()}`,
+    provider: 'plain-shell',
+    isPlainShell: true,
+    initialCommand: 'cat urls.txt',
+  }));
+
+  const lines: string[] = [];
+  for (let index = 0; lines.length * 16 < 32_768; index += 1) {
+    lines.push(`http://a.b/${index}`);
+  }
+  pty.emitData(lines.join('\r\n'));
+  assert.ok(countAuthUrlFrames(socket) <= 16, `${countAuthUrlFrames(socket)} frames`);
+
+  // A continuation line changes every joined URL; it must not repeat the work.
+  for (let index = 0; index < 4; index += 1) {
+    socket.frames.length = 0;
+    pty.emitData(`\r\nx${index}`);
+    assert.ok(countAuthUrlFrames(socket) <= 16, `${countAuthUrlFrames(socket)} frames after a small chunk`);
+  }
+  const longest = socket.frames
+    .map((frame) => JSON.parse(frame) as { url?: string })
+    .reduce((length, frame) => Math.max(length, frame.url?.length ?? 0), 0);
+  assert.ok(longest <= 2_048);
+
+  pty.emitExit();
+});
+
+test('a URL split between two chunks is announced whole', () => {
+  const pty = createFakePty();
+  const socket = createFakeSocket();
+  handleShellConnection(socket as never, {
+    resolveProviderSessionId: () => null,
+    spawnPty: () => pty as never,
+  });
+  socket.emit('message', JSON.stringify({
+    type: 'init',
+    projectPath: process.cwd(),
+    sessionId: `url-split-${Date.now()}`,
+    provider: 'plain-shell',
+    isPlainShell: true,
+    initialCommand: 'login',
+  }));
+  pty.emitData('Open https://example.com/auth');
+  pty.emitData('orize?code=1 to continue');
+
+  const urls = socket.frames.map((frame) => (JSON.parse(frame) as { url?: string }).url);
+  assert.ok(urls.includes('https://example.com/authorize?code=1'));
+  pty.emitExit();
+});
+
+test('a session id that starts with a dash never reaches a command line', () => {
+  for (const provider of ['claude', 'codex', 'cursor', 'opencode']) {
+    const { calls, dependencies } = spawnRecorder('--dangerously-skip-permissions');
+    launch(dependencies, { provider, hasSession: true });
+    assert.equal(calls.length, 1, provider);
+    assert.doesNotMatch(calls[0].command, /dangerously|resume|--session/, provider);
+  }
+
+  const { calls, dependencies } = spawnRecorder();
+  const socket = launch(dependencies, { provider: 'claude', hasSession: true, sessionId: '-x' });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(socket.frames.map((frame) => JSON.parse(frame) as unknown), [
+    { type: 'error', message: 'Invalid session ID' },
+  ]);
+});
+
+test('an init attaches only to a terminal started with the same settings', () => {
+  const { calls, dependencies } = spawnRecorder();
+  const sessionId = `same-settings-${Date.now()}`;
+  const longPrefix = 'npm run build -- --filter=';
+  const inits: Array<Record<string, unknown>> = [
+    { sessionId, provider: 'claude' },
+    { sessionId, provider: 'claude', bypassPermissions: true },
+    { sessionId, provider: 'codex' },
+    { sessionId, provider: 'plain-shell', isPlainShell: true, initialCommand: `${longPrefix}a` },
+    { sessionId, provider: 'plain-shell', isPlainShell: true, initialCommand: `${longPrefix}b` },
+  ];
+  for (const init of inits) {
+    launch(dependencies, init);
+  }
+  assert.equal(calls.length, inits.length, 'every configuration starts its own terminal');
+
+  for (const init of inits) {
+    const socket = launch(dependencies, init);
+    assert.match(socket.frames[0], /Reconnected to existing session/);
+  }
+  assert.equal(calls.length, inits.length, 'the same configuration reattaches');
+});
+
+test('a restart in the other permission mode replaces the terminal it was pressed in', () => {
+  const ptys: Array<ReturnType<typeof createFakePty>> = [];
+  const dependencies = {
+    resolveProviderSessionId: () => null,
+    spawnPty: () => {
+      const created = createFakePty();
+      ptys.push(created);
+      return created as never;
+    },
+  };
+  const sessionId = `restart-mode-${Date.now()}`;
+  const open = (init: Record<string, unknown>) => {
+    const socket = createFakeSocket();
+    handleShellConnection(socket as never, dependencies);
+    socket.emit('message', JSON.stringify({
+      type: 'init', projectPath: process.cwd(), sessionId, provider: 'claude', ...init,
+    }));
+    return socket;
+  };
+
+  open({});
+  open({ provider: 'codex' });
+  const restarted = open({ bypassPermissions: true, forceRestart: true });
+  assert.deepEqual(ptys.map((entry) => entry.killed), [true, false, false]);
+
+  // The replaced process exits late; the new terminal must not be told it ended.
+  restarted.frames.length = 0;
+  ptys[0].emitExit();
+  ptys[2].emitData('still running');
+  assert.equal(restarted.frames.length, 1);
+  assert.match(restarted.frames[0], /still running/);
+});
+
 test('bypassPermissions launches claude with --dangerously-skip-permissions', () => {
   const spawnedCommands: string[] = [];
   const dependencies = {

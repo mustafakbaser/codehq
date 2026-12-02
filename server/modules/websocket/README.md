@@ -76,6 +76,7 @@ sequenceDiagram
 
   Client->>WSS: Upgrade Request
   WSS->>Auth: verifyClient(info)
+  Auth->>Auth: parse the URL, check Origin (in platform mode it must be present, except on /desktop-notifications)
   alt Platform mode
     Auth->>Auth: authenticateWebSocket(null)
     Auth->>Auth: attach request.user
@@ -101,6 +102,8 @@ sequenceDiagram
     end
   end
 ```
+
+A socket authenticated with a token is closed with `4401` when that token is revoked by a sign-out or expires.
 
 ## `/ws` Chat Flow
 
@@ -150,9 +153,10 @@ flowchart TD
 
 The shell handler manages persistent PTY sessions keyed by:
 
-`<projectPath>_<sessionIdOrDefault>[_cmd_<hash>]`
+project path, session id, provider, permission bypass and a hash of the whole initial command.
 
-This enables reconnect behavior and isolates command-specific plain-shell sessions.
+This enables reconnect behavior and isolates command-specific plain-shell sessions. `forceRestart` and login commands
+also replace the terminals that differ only in permission bypass.
 
 ### Shell Lifecycle
 
@@ -185,15 +189,15 @@ stateDiagram-v2
 1. `init`:
 Reads `projectPath`, `sessionId`, `provider`, `hasSession`, `initialCommand`, `isPlainShell`.
 2. Login reset:
-For login-like commands, existing keyed PTY session is killed and recreated.
+For login-like commands and `forceRestart`, existing PTY sessions are killed and recreated.
 3. Validation:
-Path must exist and be a directory; `sessionId` must match safe pattern.
+Path must exist and be a directory; `sessionId` must match safe pattern and not start with a dash.
 4. Command build:
 Provider-specific command construction with resume semantics.
 5. PTY output buffering:
 Stores up to 5000 chunks for replay on reconnect.
 6. URL detection:
-Strips ANSI, accumulates text buffer, extracts URLs, emits `auth_url` once per normalized URL, supports `autoOpen`.
+Strips ANSI, keeps a bounded carry of recent output, extracts URLs, emits `auth_url` once per normalized URL, supports `autoOpen`.
 7. Close behavior:
 Socket disconnect does not instantly kill PTY; session is kept alive and terminated on timeout.
 
@@ -256,8 +260,9 @@ Allows active session stream redirection on reconnect.
 Current explicit close codes in this module:
 
 1. `4400`: Invalid plugin name
-2. `4404`: Plugin not running
-3. `4502`: Upstream plugin WebSocket error
+2. `4401`: Sign-in token revoked or expired
+3. `4404`: Plugin not running
+4. `4502`: Upstream plugin WebSocket error
 
 Other errors:
 

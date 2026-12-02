@@ -14,15 +14,18 @@ import { getConnection } from '@/modules/database/connection.js';
 // Queries
 // ---------------------------------------------------------------------------
 
+function readValue(key: string): string | null {
+  const row = getConnection()
+    .prepare('SELECT value FROM app_config WHERE key = ?')
+    .get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
 export const appConfigDb = {
   /** Returns the stored value for a config key, or null if missing. */
   get(key: string): string | null {
     try {
-      const db = getConnection();
-      const row = db
-        .prepare('SELECT value FROM app_config WHERE key = ?')
-        .get(key) as { value: string } | undefined;
-      return row?.value ?? null;
+      return readValue(key);
     } catch {
       // Swallow errors so early-startup reads (e.g. JWT secret) do not crash.
       return null;
@@ -43,10 +46,24 @@ export const appConfigDb = {
    * server restarts while being created automatically on first boot.
    */
   getOrCreateJwtSecret(): string {
-    let secret = appConfigDb.get('jwt_secret');
+    // Reads that fail must throw here: treating one as "no secret yet" would
+    // replace the stored secret and end every session.
+    const stored = readValue('jwt_secret');
+    if (stored) {
+      return stored;
+    }
+
+    getConnection()
+      .prepare(`
+        INSERT INTO app_config (key, value) VALUES ('jwt_secret', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE app_config.value = ''
+      `)
+      .run(crypto.randomBytes(64).toString('hex'));
+
+    // Read back, so a second process starting at the same time uses the same one.
+    const secret = readValue('jwt_secret');
     if (!secret) {
-      secret = crypto.randomBytes(64).toString('hex');
-      appConfigDb.set('jwt_secret', secret);
+      throw new Error('The token signing secret could not be stored');
     }
     return secret;
   },

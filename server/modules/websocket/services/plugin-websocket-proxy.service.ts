@@ -19,6 +19,12 @@ export function handlePluginWsProxy(
     clientWs.close(4404, 'Plugin not running');
     return;
   }
+  // The plugin reports its own port. The WebSocket constructor throws on one it
+  // cannot use, and that would leave the connection handler.
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    clientWs.close(4502, 'Invalid plugin port');
+    return;
+  }
 
   const upstream = new WebSocket(`ws://127.0.0.1:${port}/ws`);
 
@@ -44,8 +50,9 @@ export function handlePluginWsProxy(
     }
   });
 
+  // close() also ends a connection that is still being opened.
   clientWs.on('close', () => {
-    if (upstream.readyState === WebSocket.OPEN) {
+    if (upstream.readyState <= WebSocket.OPEN) {
       upstream.close();
     }
   });
@@ -58,7 +65,7 @@ export function handlePluginWsProxy(
   });
 
   clientWs.on('error', () => {
-    if (upstream.readyState === WebSocket.OPEN) {
+    if (upstream.readyState <= WebSocket.OPEN) {
       upstream.close();
     }
   });

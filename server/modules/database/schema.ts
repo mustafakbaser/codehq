@@ -292,6 +292,15 @@ CREATE TABLE IF NOT EXISTS session_reads (
 CREATE INDEX IF NOT EXISTS idx_session_reads_session ON session_reads(session_id);
 `;
 
+/** Sign-in tokens that were logged out before they expired, by SHA-256 of the token. */
+export const REVOKED_TOKENS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    token_hash TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;

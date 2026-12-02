@@ -14,7 +14,65 @@ type WebSocketServerDependencies = {
   chat: Parameters<typeof handleChatConnection>[2];
   shell: Parameters<typeof handleShellConnection>[1];
   getPluginPort: Parameters<typeof handlePluginWsProxy>[2];
+  /** Reports the hash of each token that is logged out. */
+  onTokenRevoked: (listener: (tokenHash: string) => void) => void;
 };
+
+/** Close code of a socket whose sign-in token was logged out or expired. */
+const SESSION_ENDED_CLOSE_CODE = 4401;
+const SESSION_ENDED_GRACE_MS = 1_000;
+// The longest delay a timer accepts.
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
+function closeEndedSession(ws: WebSocket): void {
+  ws.close(SESSION_ENDED_CLOSE_CODE, 'Session ended');
+  // A peer that does not answer the close frame could go on sending.
+  setTimeout(() => ws.terminate(), SESSION_ENDED_GRACE_MS).unref();
+}
+
+/**
+ * Returns a function that binds an accepted socket to the token it was opened
+ * with: the upgrade is the only time the token is checked, so the socket is
+ * closed when the token is logged out or expires. Platform sockets have none.
+ */
+function createTokenSocketTracker(onTokenRevoked: WebSocketServerDependencies['onTokenRevoked']) {
+  const socketsByToken = new Map<string, Set<WebSocket>>();
+
+  onTokenRevoked((tokenHash) => {
+    for (const ws of socketsByToken.get(tokenHash) ?? []) {
+      closeEndedSession(ws);
+    }
+  });
+
+  return (ws: WebSocket, user: AuthenticatedWebSocketRequest['user']): void => {
+    const { tokenHash, tokenExpiresAt } = user ?? {};
+    if (typeof tokenHash !== 'string') {
+      return;
+    }
+
+    const sockets = socketsByToken.get(tokenHash) ?? new Set<WebSocket>();
+    sockets.add(ws);
+    socketsByToken.set(tokenHash, sockets);
+
+    const expiryTimer = typeof tokenExpiresAt === 'number'
+      ? setTimeout(
+          () => closeEndedSession(ws),
+          Math.min(Math.max(0, tokenExpiresAt * 1000 - Date.now()), MAX_TIMER_DELAY_MS),
+        )
+      : null;
+    expiryTimer?.unref();
+
+    ws.on('close', () => {
+      if (expiryTimer) {
+        clearTimeout(expiryTimer);
+      }
+      sockets.delete(ws);
+      if (sockets.size === 0 && socketsByToken.get(tokenHash) === sockets) {
+        socketsByToken.delete(tokenHash);
+      }
+    });
+  };
+}
 
 /**
  * Used by this module's websocket gateway to keep active transports alive and
@@ -91,10 +149,13 @@ export function createWebSocketServer(
     ) => verifyWebSocketClient(info, dependencies.verifyClient)),
   });
 
+  const trackTokenSocket = createTokenSocketTracker(dependencies.onTokenRevoked);
+
   wss.on('connection', (ws, request) => {
     attachWebSocketHeartbeat(ws);
 
     const incomingRequest = request as AuthenticatedWebSocketRequest;
+    trackTokenSocket(ws, incomingRequest.user);
     const url = incomingRequest.url ?? '/';
     const pathname = new URL(url, 'http://localhost').pathname;
 
