@@ -1,13 +1,14 @@
 {
-  "name": "@cloudcli-ai/cloudcli",
+  "name": "codehq",
   "version": "1.37.11",
+  "private": true,
   "productName": "CloudCLI",
   "desktopName": "ai.cloudcli.desktop.desktop",
-  "description": "A web-based UI for Claude Code CLI",
+  "description": "Run and follow your coding agents from any device. A modified version of CloudCLI UI.",
   "type": "module",
   "main": "dist-server/server/index.js",
   "bin": {
-    "cloudcli": "dist-server/server/modules/cli/cli.js"
+    "codehq": "dist-server/server/modules/cli/cli.js"
   },
   "files": [
     "electron/",
@@ -19,13 +20,13 @@
     "scripts/",
     "README.md"
   ],
-  "homepage": "https://cloudcli.ai",
+  "homepage": "https://github.com/mustafakbaser/codehq",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/siteboon/claudecodeui.git"
+    "url": "git+https://github.com/mustafakbaser/codehq.git"
   },
   "bugs": {
-    "url": "https://github.com/siteboon/claudecodeui/issues"
+    "url": "https://github.com/mustafakbaser/codehq/issues"
   },
   "scripts": {
     "dev": "concurrently --kill-others \"npm run server:dev\" \"npm run client\"",
@@ -166,7 +167,7 @@
     "ui",
     "mobile IDE"
   ],
-  "author": "CloudCLI UI Contributors",
+  "author": "Mustafa Kürşad BAŞER, CloudCLI UI Contributors",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.311",

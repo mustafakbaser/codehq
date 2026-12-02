@@ -30,7 +30,7 @@
     "sessionCount_other": "{{count}} sessions"
   },
   "app": {
-    "title": "CloudCLI",
+    "title": "CodeHQ",
     "subtitle": "AI coding assistant interface"
   },
   "sessions": {

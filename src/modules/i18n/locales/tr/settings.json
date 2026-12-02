@@ -474,7 +474,7 @@
       "versionUnavailable": "Sürüm okunamadı",
       "updateAvailable": "Güncelleme var: v{{version}}",
       "upToDate": "Güncel",
-      "bundled": "CloudCLI ile birlikte gelir ve onunla birlikte güncellenir.",
+      "bundled": "CodeHQ ile birlikte gelir ve onunla birlikte güncellenir.",
       "platform": "Barındırma platformu tarafından yönetilir.",
       "updateTo": "v{{version}} sürümüne güncelle",
       "runUpdater": "Güncelleyiciyi çalıştır",
@@ -647,7 +647,7 @@
     },
     "managed": {
       "badge": "Yönetilen",
-      "hint": "CloudCLI tarafından yönetiliyor."
+      "hint": "CodeHQ tarafından yönetiliyor."
     },
     "help": {
       "title": "Codex MCP Hakkında",
@@ -704,7 +704,7 @@
     "prismCloudCLI": {
       "name": "PRISM CloudCLI",
       "badge": "resmî değil",
-      "description": "CloudCLI içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
+      "description": "CodeHQ içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
       "install": "Kur"
     },
     "sessionManagerPlugin": {
@@ -951,6 +951,7 @@
     "teamManagementTitle": "Ekip Yönetimi",
     "teamManagementDescription": "Ekibiniz için birden fazla kullanıcı, rol tabanlı erişim ve paylaşılan projeler.",
     "licensed": "AGPL-3.0 lisanslıdır",
-    "proCta": "CloudCLI Pro ile kullanılabilir"
+    "proCta": "CloudCLI Pro ile kullanılabilir",
+    "basedOn": "{{name}} temel alınarak geliştirildi"
   }
 }

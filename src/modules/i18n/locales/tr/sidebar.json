@@ -24,7 +24,7 @@
     "sessionCount_other": "{{count}} oturum"
   },
   "app": {
-    "title": "CloudCLI",
+    "title": "CodeHQ",
     "subtitle": "AI kodlama asistanı arayüzü"
   },
   "sessions": {

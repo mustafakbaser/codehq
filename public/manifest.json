@@ -1,7 +1,7 @@
 {
-  "name": "CloudCLI UI",
-  "short_name": "CloudCLI UI",
-  "description": "CloudCLI UI web application",
+  "name": "CodeHQ",
+  "short_name": "CodeHQ",
+  "description": "Run and follow your coding agents from any device",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

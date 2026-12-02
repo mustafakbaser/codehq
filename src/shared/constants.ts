@@ -19,11 +19,23 @@ type GitStatusFileGroup = 'modified' | 'added' | 'deleted' | 'untracked';
 
 //----------------- BRANDING ------------
 
+/** GitHub owner of this repository; used with GITHUB_REPO_NAME for version checks and the star count. */
+export const GITHUB_REPO_OWNER = 'mustafakbaser';
+
+/** Name of this repository on GitHub; used with GITHUB_REPO_OWNER. */
+export const GITHUB_REPO_NAME = 'codehq';
+
+/** Where the source lives; used by every link to the project, its releases and its issues. */
+export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}`;
+
+/** The project this one is a modified version of; linked from the about screen as its attribution. */
+export const UPSTREAM_REPO_URL = 'https://github.com/siteboon/claudecodeui';
+
 /**
- * Font stack used to render the CloudCLI wordmark consistently wherever the brand name
+ * Font stack used to render the CodeHQ wordmark consistently wherever the brand name
  * appears as text. Apply it inline so the wordmark does not inherit a themed font.
  */
-export const CLOUDCLI_WORDMARK_FONT_FAMILY =
+export const WORDMARK_FONT_FAMILY =
   'ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji';
 
 // ---------------------------
