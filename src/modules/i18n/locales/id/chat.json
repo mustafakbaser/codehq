@@ -86,7 +86,9 @@
     "needsInput": "{{agent}} membutuhkan masukan Anda",
     "dismiss": "Tolak",
     "alwaysAllow": "Selalu izinkan",
-    "alwaysAllowCovers": "\"Selalu izinkan\" mencakup"
+    "alwaysAllowCovers": "\"Selalu izinkan\" mencakup",
+    "toolInput": "Masukan alat",
+    "cannotRemember": "Perintah ini hanya dapat diizinkan sekali. Aturan tersimpan mencakup satu perintah sederhana."
   },
   "permissions": {
     "grant": "Berikan izin untuk {{tool}}",
@@ -107,6 +109,18 @@
   "usageLimit": {
     "resetAt": "Batas penggunaan Claude tercapai. Batas akan direset pada **{{time}} {{timezone}}** - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Bertanya di sini sebelum menjalankan perintah atau mengubah file yang belum diizinkan oleh aturan Anda."
+    },
+    "opencode": {
+      "default": "Bertanya di sini sebelum menjalankan perintah atau mengubah file yang belum diizinkan oleh aturan Anda."
+    },
+    "cursor": {
+      "default": "Pengaturan CLI Cursor menentukan perintah mana yang berjalan; persetujuan tidak dapat diminta di sini.",
+      "plan": "Berjalan tanpa melewati izin. Pengaturan CLI Cursor menentukan perintah mana yang berjalan."
+    }
+  },
   "codex": {
     "permissionMode": "Mode Izin",
     "modes": {
@@ -117,7 +131,7 @@
       "plan": "Mode Rencana"
     },
     "descriptions": {
-      "default": "Hanya perintah tepercaya (ls, cat, grep, git status, dll.) yang berjalan otomatis. Perintah lain dilewati. Dapat menulis ke workspace.",
+      "default": "Menjalankan perintah di dalam sandbox workspace. Codex menentukan kapan persetujuan diperlukan; permintaan tidak dapat disetujui dalam integrasi non-interaktif ini.",
       "auto": "Model classifier memutuskan setiap pemanggilan tool akan disetujui atau ditolak. Berjalan otomatis, tetapi lebih aman daripada Bypass — penolakan masih dapat terjadi.",
       "acceptEdits": "Semua perintah berjalan otomatis di dalam workspace. Mode otomatis penuh dengan eksekusi dalam sandbox.",
       "bypassPermissions": "Akses penuh ke sistem tanpa pembatasan. Semua perintah berjalan otomatis dengan akses penuh ke disk dan jaringan. Gunakan dengan hati-hati.",

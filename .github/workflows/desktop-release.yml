@@ -8,6 +8,9 @@ on:
         required: false
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   resolve-release:
     name: Resolve release metadata
@@ -16,6 +19,7 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
       server_bundle_tag: ${{ steps.release.outputs.server_bundle_tag }}
     steps:
       - name: Checkout
@@ -26,22 +30,33 @@ jobs:
       - name: Resolve release metadata
         id: release
         env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
           TAG_INPUT: ${{ inputs.tag }}
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
           TAG="$TAG_INPUT"
           if [ -z "$TAG" ]; then
-            TAG="v${VERSION}"
+            TAG="v$(node -p "require('./package.json').version")"
           fi
-          TAG="$(printf '%s' "$TAG" | tr -d '\r\n' | sed 's/[^A-Za-z0-9._-]/-/g')"
-          if [ -z "$TAG" ]; then
-            echo "Resolved release tag is empty after normalization." >&2
+          if ! [[ "$TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "Not a release tag: $TAG" >&2
             exit 1
           fi
 
+          # The assets are built from the commit the release points at, whatever
+          # ref this workflow was started on.
+          COMMIT="$(gh api "repos/${GH_REPO}/commits/tags/${TAG}" --jq .sha)"
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Could not resolve the commit of $TAG." >&2
+            exit 1
+          fi
+
+          # Every app build pins the digest of its own bundle, so a later run must
+          # not replace the bundle an earlier app still has to download.
           {
             echo "tag=$TAG"
-            echo "server_bundle_tag=cloudcli-local-server-${TAG}"
+            echo "commit=$COMMIT"
+            echo "server_bundle_tag=cloudcli-local-server-${TAG}-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           } >> "$GITHUB_OUTPUT"
 
   build-macos:
@@ -54,8 +69,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          ref: ${{ needs.resolve-release.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the checked out commit
+        shell: bash
+        env:
+          COMMIT: ${{ needs.resolve-release.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
 
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -69,10 +91,15 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Configure release server bundle source
+      - name: Build macOS local server bundle
+        run: npm run server:bundle
+        env:
+          CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
+
+      - name: Pin the server bundle in the app
         env:
           SERVER_BUNDLE_TAG: ${{ needs.resolve-release.outputs.server_bundle_tag }}
-        run: printf '{"releaseTag":"%s"}\n' "$SERVER_BUNDLE_TAG" > electron/server-bundle-config.json
+        run: node scripts/release/write-server-bundle-config.js "$SERVER_BUNDLE_TAG"
 
       - name: Verify macOS signing secrets are configured
         run: |
@@ -97,9 +124,6 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-
-      - name: Build macOS local server bundle
-        run: node scripts/release/build-server-bundle.js
 
       - name: Stage macOS release assets
         run: |
@@ -136,8 +160,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          ref: ${{ needs.resolve-release.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the checked out commit
+        shell: bash
+        env:
+          COMMIT: ${{ needs.resolve-release.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
 
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -153,11 +184,16 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Configure release server bundle source
+      - name: Build Windows local server bundle
+        run: npm run server:bundle
+        env:
+          CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
+
+      - name: Pin the server bundle in the app
         shell: bash
         env:
           SERVER_BUNDLE_TAG: ${{ needs.resolve-release.outputs.server_bundle_tag }}
-        run: printf '{"releaseTag":"%s"}\n' "$SERVER_BUNDLE_TAG" > electron/server-bundle-config.json
+        run: node scripts/release/write-server-bundle-config.js "$SERVER_BUNDLE_TAG"
 
       - name: Check Windows signing secrets
         id: windows-signing
@@ -186,9 +222,6 @@ jobs:
         env:
           CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
-      - name: Build Windows local server bundle
-        run: node scripts/release/build-server-bundle.js
 
       - name: Stage Windows release assets
         shell: bash
@@ -229,8 +262,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          ref: ${{ needs.resolve-release.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the checked out commit
+        shell: bash
+        env:
+          COMMIT: ${{ needs.resolve-release.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
 
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -246,18 +286,20 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Configure release server bundle source
+      - name: Build Linux local server bundle
+        run: npm run server:bundle
+        env:
+          CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
+
+      - name: Pin the server bundle in the app
         env:
           SERVER_BUNDLE_TAG: ${{ needs.resolve-release.outputs.server_bundle_tag }}
-        run: printf '{"releaseTag":"%s"}\n' "$SERVER_BUNDLE_TAG" > electron/server-bundle-config.json
+        run: node scripts/release/write-server-bundle-config.js "$SERVER_BUNDLE_TAG"
 
       - name: Build Linux artifacts
         run: npm run desktop:dist:linux -- --publish never
         env:
           CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
-
-      - name: Build Linux local server bundle
-        run: node scripts/release/build-server-bundle.js
 
       - name: Stage Linux release assets
         run: |
@@ -326,9 +368,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          COMMIT: ${{ needs.resolve-release.outputs.commit }}
         run: |
           if ! gh release view "$RELEASE_TAG" >/dev/null; then
             echo "GitHub release $RELEASE_TAG does not exist. Run the normal Release workflow first, then rerun Desktop Release." >&2
+            exit 1
+          fi
+          if [ "$(gh api "repos/${GH_REPO}/commits/tags/${RELEASE_TAG}" --jq .sha)" != "$COMMIT" ]; then
+            echo "$RELEASE_TAG was moved while its assets were built." >&2
             exit 1
           fi
 
@@ -336,7 +383,7 @@ jobs:
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:
           tag_name: ${{ needs.resolve-release.outputs.server_bundle_tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.resolve-release.outputs.commit }}
           name: CloudCLI Local Server Runtime (${{ needs.resolve-release.outputs.tag }})
           body: |
             This prerelease contains the Local mode runtime for CloudCLI Desktop.

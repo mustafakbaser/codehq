@@ -219,7 +219,6 @@
     "viewFullRelease": "Vollständige Version anzeigen",
     "updateProgress": "Update-Fortschritt:",
     "manualUpgrade": "Manuelles Upgrade:",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "Oder klick auf \"Jetzt aktualisieren\", um das Update automatisch durchzuführen.",
     "updateCompleted": "Update erfolgreich abgeschlossen!",
     "restartServer": "Bitte starte den Server neu, um die Änderungen anzuwenden.",
@@ -239,5 +238,35 @@
       "closeSidebar": "Seitenleiste schließen",
       "resizeSidebar": "Seitenleistenbreite ändern"
     }
+  },
+  "projectTrust": {
+    "title": "Den eigenen Claude-Einstellungen dieses Projekts vertrauen?",
+    "description": "Sie können auf diesem Computer selbstständig Befehle ausführen, MCP-Server starten, Werkzeuge freigeben und ändern, wohin Anfragen gehen. Vertrauen Sie ihnen nur, wenn Sie wissen, wer sie geschrieben hat. Ohne Vertrauen arbeitet Claude hier nur mit Ihren eigenen Einstellungen. Das gilt für Claude-Läufe, die ab jetzt starten, und für spätere Änderungen an diesen Dateien.",
+    "state": {
+      "undecided": "Noch nicht entschieden. Die Einstellungen sind aus.",
+      "trusted": "Vertraut. Claude lädt die Einstellungen.",
+      "restricted": "Nicht vertraut. Die Einstellungen sind aus."
+    },
+    "contents": "Inhalt des Projekts",
+    "empty": "Dieser Ordner enthält derzeit keine Claude-Einstellungen.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Befehlseinstellung",
+      "mcp": "MCP-Server",
+      "env": "Umgebungsvariable",
+      "permission": "Ohne Nachfrage erlaubt"
+    },
+    "files": "Dateien, die Claude laden würde",
+    "incomplete": "Der Ordner enthält mehr als hier aufgeführt oder etwas, das nicht gelesen werden konnte.",
+    "errors": {
+      "load": "Die Einstellungen des Projekts konnten nicht gelesen werden. Sie bleiben aus.",
+      "save": "Die Entscheidung konnte nicht gespeichert werden. Versuchen Sie es erneut."
+    },
+    "continueWithout": "Ohne sie fortfahren",
+    "trust": "Diesem Projekt vertrauen",
+    "stopTrusting": "Nicht mehr vertrauen",
+    "notice": "Claude läuft ohne die eigenen Einstellungen dieses Projekts.",
+    "review": "Prüfen",
+    "menu": "Projektvertrauen"
   }
 }

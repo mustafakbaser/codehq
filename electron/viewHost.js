@@ -1,5 +1,7 @@
 import { BrowserView, dialog } from 'electron';
 
+import { describeUrl, getHttpOrigin, isAllowedNavigation } from './urlPolicy.js';
+
 const TARGET_LOAD_TIMEOUT_MS = 20000;
 
 function escapeHtml(value) {
@@ -31,15 +33,6 @@ function buildPlaceholderHtml(title, message, logs = []) {
   ].join('');
 }
 
-function isHttpUrl(url) {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 async function loadUrlWithTimeout(webContents, url, timeoutMs = TARGET_LOAD_TIMEOUT_MS) {
   let timedOut = false;
   let timeout = null;
@@ -52,7 +45,7 @@ async function loadUrlWithTimeout(webContents, url, timeoutMs = TARGET_LOAD_TIME
       } catch {
         // Ignore teardown races while reporting the original timeout.
       }
-      reject(new Error(`Timed out loading ${url} after ${Math.round(timeoutMs / 1000)} seconds.`));
+      reject(new Error(`Timed out loading ${describeUrl(url)} after ${Math.round(timeoutMs / 1000)} seconds.`));
     }, timeoutMs);
   });
 
@@ -61,29 +54,51 @@ async function loadUrlWithTimeout(webContents, url, timeoutMs = TARGET_LOAD_TIME
   } catch (error) {
     if (timedOut) {
       loadPromise.catch(() => {});
+      throw error;
     }
-    throw error;
+    // Electron puts the full address, with any launch token, into the message.
+    const safeError = new Error(String(error?.message || error).split(url).join(describeUrl(url)));
+    safeError.code = error?.code;
+    throw safeError;
   } finally {
     if (timeout) clearTimeout(timeout);
   }
 }
 
 export class ViewHost {
-  constructor({ appName, getMainWindow, getContentViewBounds, getPreloadPath, openExternalUrl, showError }) {
+  constructor({ appName, getMainWindow, getContentViewBounds, getPreloadPath, getSessionPartition, openPageUrl }) {
     this.appName = appName;
     this.getMainWindow = getMainWindow;
     this.getContentViewBounds = getContentViewBounds;
     this.getPreloadPath = getPreloadPath;
-    this.openExternalUrl = openExternalUrl;
-    this.showError = showError;
+    this.getSessionPartition = getSessionPartition;
+    this.openPageUrl = openPageUrl;
     this.activeContentView = null;
     this.tabViews = new Map();
   }
 
-  configureChildWebContents(webContents) {
+  /**
+   * Keeps a page where it was opened. `getAllowedOrigins` is asked at the time,
+   * so a page that was opened for nothing (the launcher) goes nowhere.
+   */
+  configureChildWebContents(webContents, getAllowedOrigins = () => []) {
     webContents.setWindowOpenHandler(({ url }) => {
-      void this.openExternalUrl(url).catch((error) => this.showError('Could not open external link', error));
+      this.openPageUrl(url);
       return { action: 'deny' };
+    });
+
+    webContents.on('will-attach-webview', (event) => event.preventDefault());
+
+    webContents.on('will-navigate', (details) => {
+      if (isAllowedNavigation(details.url, getAllowedOrigins())) return;
+      details.preventDefault();
+      this.openPageUrl(details.url);
+    });
+
+    // A redirect is not a link somebody clicked, so it is not opened elsewhere.
+    webContents.on('will-redirect', (details) => {
+      if (details.isMainFrame === false || isAllowedNavigation(details.url, getAllowedOrigins())) return;
+      details.preventDefault();
     });
 
     // A page can block unloading (the code editor does while it has unsaved
@@ -150,11 +165,31 @@ export class ViewHost {
     return true;
   }
 
-  reloadActiveView() {
-    const view = this.getActiveView();
-    if (!view) return false;
-    view.webContents.reloadIgnoringCache();
-    return true;
+  /** Origins the page in this webContents was opened for; empty for anything but a tab. */
+  getAllowedOrigins(webContents) {
+    for (const view of this.tabViews.values()) {
+      if (view.webContents === webContents) return view.__cloudcliAllowedOrigins;
+    }
+    return [];
+  }
+
+  /** The kind and origin of the target a tab's page was opened for, or null. */
+  getTabTarget(webContents) {
+    for (const view of this.tabViews.values()) {
+      if (view.webContents === webContents && view.__cloudcliTargetOrigin) {
+        return { kind: view.__cloudcliTargetKind, origin: view.__cloudcliTargetOrigin };
+      }
+    }
+    return null;
+  }
+
+  /** Sends to the pages that are showing the origin their tab was opened for. */
+  sendToTargetPages(channel, payload) {
+    for (const view of this.tabViews.values()) {
+      if (view.webContents.isDestroyed()) continue;
+      if (!view.__cloudcliTargetOrigin || getHttpOrigin(view.webContents.getURL()) !== view.__cloudcliTargetOrigin) continue;
+      view.webContents.send(channel, payload);
+    }
   }
 
   async readLocalStorageValueForOrigin(originUrl, key) {
@@ -167,6 +202,7 @@ export class ViewHost {
 
     for (const view of this.tabViews.values()) {
       if (!view || view.webContents.isDestroyed()) continue;
+      if (view.__cloudcliTargetOrigin !== targetOrigin) continue;
       let viewOrigin;
       try {
         viewOrigin = new URL(view.webContents.getURL()).origin;
@@ -219,19 +255,24 @@ export class ViewHost {
     });
   }
 
-  getOrCreateTabView(tabId) {
-    let view = this.tabViews.get(tabId);
-    if (view) return view;
+  getOrCreateTabView(tabId, target) {
+    const existing = this.tabViews.get(tabId);
+    if (existing) return existing;
 
-    view = new BrowserView({
+    const partition = this.getSessionPartition(target.kind);
+    const view = new BrowserView({
       webPreferences: {
+        ...(partition ? { partition } : {}),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
         preload: this.getPreloadPath(),
       },
     });
-    this.configureChildWebContents(view.webContents);
+    view.__cloudcliAllowedOrigins = [];
+    view.__cloudcliTargetKind = target.kind;
+    view.__cloudcliTargetOrigin = null;
+    this.configureChildWebContents(view.webContents, () => view.__cloudcliAllowedOrigins);
     this.tabViews.set(tabId, view);
     return view;
   }
@@ -262,7 +303,7 @@ export class ViewHost {
   }
 
   async showTabPlaceholder(tabId, target, message) {
-    const view = this.getOrCreateTabView(tabId);
+    const view = this.getOrCreateTabView(tabId, target);
     this.attach(view);
     const html = buildPlaceholderHtml(target.name || this.appName, message);
     await view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -271,7 +312,7 @@ export class ViewHost {
   }
 
   async showLocalStartupTarget(tabId, target, logs) {
-    const view = this.getOrCreateTabView(tabId);
+    const view = this.getOrCreateTabView(tabId, target);
     if (view.__cloudcliLoadingUrl) return;
     this.attach(view);
     const html = buildPlaceholderHtml(target.name || this.appName, 'Starting Local CloudCLI...', logs);
@@ -281,28 +322,43 @@ export class ViewHost {
     view.__cloudcliLoadedUrl = null;
   }
 
-  async showContentTarget(tabId, target) {
-    const loadUrl = target.loadUrl || target.url;
-    if (!isHttpUrl(loadUrl)) {
-      throw new Error(`Refusing to load unsupported app URL: ${loadUrl}`);
+  /**
+   * Shows a target in its tab. `loadUrl` is a one-time address that leads to it;
+   * it is passed in rather than kept on the target, which other code serializes.
+   */
+  async showContentTarget(tabId, target, { loadUrl = target.url, launchOrigins = [], forceLoad = false } = {}) {
+    const targetOrigin = getHttpOrigin(target.url);
+    const loadOrigin = getHttpOrigin(loadUrl);
+    if (!targetOrigin || !loadOrigin) {
+      throw new Error(`Refusing to load unsupported app URL: ${describeUrl(loadUrl)}`);
     }
-    const view = this.getOrCreateTabView(tabId);
+    const view = this.getOrCreateTabView(tabId, target);
     this.attach(view);
-    if (target.forceLoad || view.__cloudcliLoadedUrl !== target.url) {
+    if (!forceLoad && view.__cloudcliLoadingUrl === loadUrl) {
+      // Loading it twice would abort the first load and report that as a failure.
+      await view.__cloudcliLoading;
+    } else if (forceLoad || loadUrl !== target.url || view.__cloudcliLoadedUrl !== target.url) {
+      view.__cloudcliTargetOrigin = targetOrigin;
+      view.__cloudcliAllowedOrigins = [...new Set([targetOrigin, loadOrigin, ...launchOrigins])];
       view.__cloudcliLoadingUrl = loadUrl;
+      view.__cloudcliLoading = loadUrlWithTimeout(view.webContents, loadUrl);
       try {
-        await loadUrlWithTimeout(view.webContents, loadUrl);
+        await view.__cloudcliLoading;
         view.__cloudcliLoadedUrl = target.url;
         view.__cloudcliStartupHtml = null;
-        delete target.loadUrl;
-        delete target.forceLoad;
       } finally {
         if (view.__cloudcliLoadingUrl === loadUrl) {
           view.__cloudcliLoadingUrl = null;
+          view.__cloudcliLoading = null;
         }
       }
     }
     return view.webContents.getURL();
+  }
+
+  isShowingTarget(tabId, url) {
+    const view = this.tabViews.get(tabId);
+    return Boolean(view) && !view.webContents.isDestroyed() && view.__cloudcliLoadedUrl === url;
   }
 
   reloadTab(tabId) {
@@ -314,7 +370,7 @@ export class ViewHost {
 
   async navigateActiveView(url) {
     const view = this.getActiveView();
-    if (!view) return false;
+    if (!view || !isAllowedNavigation(url, view.__cloudcliAllowedOrigins)) return false;
     await loadUrlWithTimeout(view.webContents, url);
     view.__cloudcliLoadedUrl = url;
     view.__cloudcliStartupHtml = null;

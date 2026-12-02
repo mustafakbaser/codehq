@@ -100,6 +100,7 @@ export function createVoiceRouter(dependencies: VoiceRouterDependencies): expres
     }
 
     response.setHeader('Content-Type', result.value.contentType);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
     if (!result.value.body) {
       response.end();

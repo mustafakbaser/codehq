@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 
 import { AuthProvider, useAuth } from '@/modules/auth/context/AuthContext';
 import { i18n } from '@/modules/i18n';
+import { api } from '@/shared/api';
 import { storeAuthToken } from '@/shared/authToken';
 
 /**
@@ -30,10 +31,18 @@ let requestedPaths: string[] = [];
 let nextRefreshedToken: string | null = null;
 let hasCompletedOnboarding = true;
 let onboardingStatusDelayMs = 0;
+let logoutAuthorization: Array<string | null> = [];
+let logoutFails = false;
 
 const stubServer = () => {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     requestedPaths.push(url);
+    if (url === '/api/auth/logout') {
+      logoutAuthorization.push(new Headers(options?.headers).get('Authorization'));
+      if (logoutFails) {
+        throw new TypeError('Failed to fetch');
+      }
+    }
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (url === '/api/auth/user' && nextRefreshedToken) {
       headers['X-Refreshed-Token'] = nextRefreshedToken;
@@ -100,6 +109,8 @@ beforeEach(() => {
   nextRefreshedToken = null;
   hasCompletedOnboarding = true;
   onboardingStatusDelayMs = 0;
+  logoutAuthorization = [];
+  logoutFails = false;
   workspaceMounts = 0;
   loadingPasses = 0;
   seenToken = null;
@@ -182,17 +193,53 @@ test('signing out after a token rotation still shows the login screen without a 
   );
   await screen.findByText('workspace');
 
+  const currentToken = makeToken(nowSeconds() + 1);
   await act(async () => {
-    storeAuthToken(makeToken(nowSeconds() + 1));
+    storeAuthToken(currentToken);
   });
   await act(async () => {
     logout?.();
   });
 
   await screen.findByText('login');
+  assert.deepEqual(logoutAuthorization, [`Bearer ${currentToken}`]);
   assert.equal(localStorage.getItem('auth-token'), null);
   assert.equal(seenToken, null);
   assert.equal(loadingPasses, 1);
+});
+
+test('signing out works without the server, and a response still in flight does not sign back in', async () => {
+  localStorage.setItem('auth-token', makeToken(nowSeconds()));
+  logoutFails = true;
+
+  let logout: (() => void) | null = null;
+  function LogoutProbe() {
+    const { logout: authLogout } = useAuth();
+    useEffect(() => {
+      logout = authLogout;
+    }, [authLogout]);
+    return null;
+  }
+
+  render(
+    <AuthProvider>
+      <LogoutProbe />
+      <Gate />
+    </AuthProvider>,
+  );
+  await screen.findByText('workspace');
+
+  nextRefreshedToken = makeToken(nowSeconds() + 1);
+  await act(async () => {
+    const inFlight = api.auth.user();
+    logout?.();
+    await inFlight;
+  });
+
+  await screen.findByText('login');
+  assert.equal(logoutAuthorization.length, 1);
+  assert.equal(localStorage.getItem('auth-token'), null);
+  assert.equal(seenToken, null);
 });
 
 test('a language change after sign-in does not re-run the auth bootstrap', async () => {

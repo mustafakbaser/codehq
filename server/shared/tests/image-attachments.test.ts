@@ -351,3 +351,11 @@ test('provider builders refuse descriptors outside the allowed roots', async () 
   );
   assert.deepEqual(claudeContent, [{ type: 'text', text: 'prompt' }]);
 });
+
+test('attachment tags in a text full of whitespace and unclosed tags are found in linear time', () => {
+  const noise = `${' '.repeat(200_000)}x${'<images_input>'.repeat(20_000)}${'<files_input>'.repeat(20_000)}`;
+  const startedAt = performance.now();
+  assert.deepEqual(parseImagesInputTag(noise).attachments, []);
+  assert.deepEqual(parseFilesInputTag(noise).attachments, []);
+  assert.ok(performance.now() - startedAt < 1_000);
+});

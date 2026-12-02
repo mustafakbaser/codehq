@@ -33,7 +33,7 @@ export class CursorMcpProvider extends McpProvider {
   ): Promise<void> {
     const filePath = scope === 'user'
       ? path.join(os.homedir(), '.cursor', 'mcp.json')
-      : path.join(workspacePath, '.cursor', 'mcp.json');
+      : await this.resolveProjectConfigPath(workspacePath, path.join('.cursor', 'mcp.json'));
     const config = await readJsonConfig(filePath);
     config.mcpServers = servers;
     await writeJsonConfig(filePath, config);

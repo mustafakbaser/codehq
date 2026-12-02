@@ -32,8 +32,10 @@ function createFakeRunner(existingBranches: string[]) {
     }
 
     if (args[0] === 'branch' && args[1] === '--list') {
-      const requested = args[2];
-      const matches = existingBranches.filter((branch) => branch === requested);
+      const requested = args.at(-1);
+      const matches = existingBranches
+        .filter((branch) => branch === requested)
+        .map((branch) => `refs/heads/${branch}`);
       return { stdout: matches.join('\n'), stderr: '' };
     }
 
@@ -85,6 +87,15 @@ test('createWorktree checks out an existing branch without -b', async () => {
   assert.ok(addCall, 'expected a worktree add call');
   assert.ok(!addCall.args.includes('-b'));
   assert.equal(addCall.args.at(-1), 'bugfix');
+});
+
+test('createWorktree names a local base branch by its full ref', async () => {
+  const { calls, runner } = createFakeRunner(['main']);
+
+  await createWorktree({ projectPath: '/home/user/repo', branch: 'hotfix' }, createDependencies(runner));
+
+  const addCall = calls.find((call) => call.args[0] === 'worktree' && call.args[1] === 'add');
+  assert.equal(addCall?.args.at(-1), 'refs/heads/main');
 });
 
 test('createWorktree honors an explicit base branch', async () => {

@@ -1,4 +1,4 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -15,7 +15,11 @@ import {
   readObjectRecord,
   readOptionalString,
   readProviderSkillMarkdownDefinition,
+  readRegularFile,
 } from '@/shared/utils.js';
+
+/** Upper bound for one plugin command file; they are prose prompts. */
+const MAX_COMMAND_FILE_BYTES = 2 * 1024 * 1024;
 
 const getClaudeHomePath = (): string => path.join(os.homedir(), '.claude');
 
@@ -225,7 +229,7 @@ export class ClaudeSkillsProvider extends SkillsProvider {
   private async readPluginCommandDefinition(
     commandPath: string,
   ): Promise<{ name: string; description: string }> {
-    const content = await readFile(commandPath, 'utf8');
+    const content = (await readRegularFile(commandPath, MAX_COMMAND_FILE_BYTES)).toString('utf8');
     const parsed = parseFrontMatter(content);
     const data = readObjectRecord(parsed.data) ?? {};
 

@@ -39,6 +39,7 @@ for (const resumed of [false, true]) {
         getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
         normalizeMessage: () => [],
         isProviderInstalled: async () => true,
+        isProjectSettingsTrusted: async () => false,
       };
 
       await codexRuntime.run('hey there', {
@@ -79,6 +80,7 @@ for (const command of ['', '  \n\t']) {
       getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
       normalizeMessage: () => [],
       isProviderInstalled: async () => true,
+      isProjectSettingsTrusted: async () => false,
     };
 
     await codexRuntime.run(command, {

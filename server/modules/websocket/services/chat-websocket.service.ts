@@ -822,7 +822,7 @@ function handlePermissionResponse(data: AnyRecord, dependencies: ChatWebSocketDe
   }
 
   dependencies.runtime.resolveToolApproval(data.requestId, {
-    allow: Boolean(data.allow),
+    allow: data.allow === true,
     updatedInput: data.updatedInput,
     message: typeof data.message === 'string' ? data.message : undefined,
     rememberEntry: data.rememberEntry,
@@ -895,6 +895,11 @@ export async function runDetachedChatTurn(
     // run's own dispatch settles later through completeRunIfCurrent, which is
     // scoped to that run and cannot touch the one started here.
     const aborted = await dependencies.runtime.abort(activeRun.provider, input.sessionId);
+    // A provider that could not stop the run is still working on the session,
+    // and a second run would work on it at the same time.
+    if (!aborted && chatRunRegistry.isProcessing(input.sessionId)) {
+      return { started: false, error: 'The run in progress could not be stopped.' };
+    }
     chatRunRegistry.completeRunIfCurrent(activeRun, {
       exitCode: aborted ? 0 : 1,
       aborted: true,

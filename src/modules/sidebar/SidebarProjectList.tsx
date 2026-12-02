@@ -37,6 +37,7 @@ export default function SidebarProjectList({
   onStartEditingProject,
   onCancelEditingProject,
   onSaveProjectName,
+  onShowProjectTrust,
   onDeleteProject,
   onSessionSelect,
   onArchiveSession,
@@ -121,6 +122,7 @@ export default function SidebarProjectList({
                 onStartEditingProject={onStartEditingProject}
                 onCancelEditingProject={onCancelEditingProject}
                 onSaveProjectName={onSaveProjectName}
+                onShowProjectTrust={onShowProjectTrust}
                 onDeleteProject={onDeleteProject}
                 onSessionSelect={onSessionSelect}
                 onArchiveSession={onArchiveSession}

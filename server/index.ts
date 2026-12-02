@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Load environment variables before other imports execute.
 import './load-env.js';
-import fs, { promises as fsPromises } from 'fs';
+import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import http from 'http';
 
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -26,12 +25,16 @@ import {
     authenticateToken,
     authenticateWebSocket,
     authRoutes,
+    onAuthTokenRevoked,
+    requestOriginPolicy,
+    requireAllowedOrigin,
     validateApiKey,
 } from './modules/auth/index.js';
 import { taskmasterRoutes } from './modules/taskmaster/index.js';
 import { commandsRoutes } from './modules/commands/index.js';
 import { settingsRoutes } from './modules/settings/index.js';
 import { createSystemModule } from './modules/system/index.js';
+import { createLocalServerModule } from './modules/local-server/index.js';
 import { createAgentModule } from './modules/agent/index.js';
 import projectModuleRoutes from './modules/projects/projects.routes.js';
 import notificationRoutes from './modules/notifications/notifications.routes.js';
@@ -81,6 +84,11 @@ const systemRoutes = createSystemModule({
     installMode,
     isPlatform: IS_PLATFORM,
 });
+const localServer = createLocalServerModule({
+    appRoot: APP_ROOT,
+    installMode,
+    version: RUNNING_VERSION,
+});
 console.log('SERVER_PORT from env:', process.env.SERVER_PORT);
 
 const app = express();
@@ -109,6 +117,7 @@ createWebSocketServer(server, {
     verifyClient: {
         isPlatform: IS_PLATFORM,
         authenticateWebSocket,
+        isOriginAllowed: requestOriginPolicy.isOriginAllowed,
     },
     chat: {
         runtime: providerRuntimeService,
@@ -124,9 +133,14 @@ createWebSocketServer(server, {
         },
     },
     getPluginPort,
+    onTokenRevoked: onAuthTokenRevoked,
 });
 
-app.use(cors({ exposedHeaders: ['X-Refreshed-Token', 'X-Auth-Error'] }));
+// Only the app's own pages and CLOUDCLI_ALLOWED_ORIGINS may read responses.
+app.use(cors((req, callback) => callback(null, {
+    origin: requestOriginPolicy.isOriginAllowed(req.headers),
+    exposedHeaders: ['X-Refreshed-Token', 'X-Auth-Error'],
+})));
 
 function createBodyParsers(limit: string) {
     return [
@@ -152,14 +166,10 @@ const parseAuthenticatedBody = createBodyParsers('50mb');
 const parsePublicBody = createBodyParsers('1mb');
 
 // Public health check endpoint (no authentication required)
-app.get('/health', (req, res) => {
-    res.json({
-        status: 'ok',
-        timestamp: new Date().toISOString(),
-        installMode,
-        version: RUNNING_VERSION
-    });
-});
+app.use('/health', localServer.healthRouter);
+
+// A form post from another site needs no CORS permission, so refuse it outright
+app.use('/api', requireAllowedOrigin);
 
 // Optional API key validation (if configured)
 app.use('/api', validateApiKey);
@@ -262,7 +272,10 @@ app.get('*', (req, res) => {
         res.sendFile(indexPath);
     } else {
         // In development, redirect to Vite dev server only if dist doesn't exist
-        const redirectHost = getConnectableHost(req.hostname);
+        // The Host header is the caller's; only a name that is this server is sent back.
+        const redirectHost = requestOriginPolicy.isTrustedHost(req.hostname ?? '')
+            ? getConnectableHost(req.hostname)
+            : DISPLAY_HOST;
         res.redirect(`${req.protocol}://${redirectHost}:${VITE_PORT}`);
     }
 });
@@ -311,50 +324,9 @@ const SERVER_PORT = Number.parseInt(process.env.SERVER_PORT || '3001', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const DISPLAY_HOST = getConnectableHost(HOST);
 const VITE_PORT = process.env.VITE_PORT || 5173;
-const LOCAL_SERVER_MARKER_PATH = path.join(os.homedir(), '.cloudcli', 'local-server.json');
-
-function getErrorCode(error: unknown): string | undefined {
-    if (typeof error !== 'object' || error === null || !('code' in error)) {
-        return undefined;
-    }
-    return String(error.code);
-}
 
 function getErrorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-}
-
-async function writeLocalServerMarker() {
-    const marker = {
-        pid: process.pid,
-        host: HOST,
-        port: Number.parseInt(String(SERVER_PORT), 10),
-        url: `http://${DISPLAY_HOST}:${SERVER_PORT}`,
-        installMode,
-        appRoot: APP_ROOT,
-        updatedAt: new Date().toISOString(),
-    };
-
-    await fsPromises.mkdir(path.dirname(LOCAL_SERVER_MARKER_PATH), { recursive: true });
-    await fsPromises.writeFile(LOCAL_SERVER_MARKER_PATH, JSON.stringify(marker, null, 2), 'utf8');
-}
-
-async function removeLocalServerMarker() {
-    try {
-        const raw = await fsPromises.readFile(LOCAL_SERVER_MARKER_PATH, 'utf8');
-        const marker = JSON.parse(raw);
-        if (marker.pid && marker.pid !== process.pid) return;
-    } catch (error) {
-        if (getErrorCode(error) === 'ENOENT') return;
-    }
-
-    try {
-        await fsPromises.unlink(LOCAL_SERVER_MARKER_PATH);
-    } catch (error) {
-        if (getErrorCode(error) !== 'ENOENT') {
-            console.warn('[WARN] Could not remove local server marker:', getErrorMessage(error));
-        }
-    }
 }
 
 // Initialize database and start server
@@ -382,7 +354,11 @@ async function startServer() {
    
         server.listen(SERVER_PORT, HOST, async () => {
             const appInstallPath = APP_ROOT;
-            await writeLocalServerMarker().catch((error) => {
+            await localServer.publishMarker({
+                host: HOST,
+                port: SERVER_PORT,
+                url: `http://${DISPLAY_HOST}:${SERVER_PORT}`,
+            }).catch((error) => {
                 console.warn('[WARN] Could not write local server marker:', error.message);
             });
 
@@ -415,6 +391,10 @@ async function startServer() {
             initializeScheduledMessageDispatcher(providerRuntimeService);
             initializeClaudeCliTurnNotifications();
 
+            browserUseService.replaceExposedMcpToken().catch((error) => {
+                console.error('[Browser] Could not replace the agent token:', getErrorMessage(error));
+            });
+
             // Start server-side plugin processes for enabled plugins
             startEnabledPluginServers().catch(err => {
                 console.error('[Plugins] Error during startup:', err.message);
@@ -436,7 +416,7 @@ async function startServer() {
                 console.error('[Plugins] Error stopping plugins during shutdown:', getErrorMessage(err));
             }
             try {
-                await removeLocalServerMarker();
+                await localServer.removeMarker();
             } catch (err) {
                 console.error('[Local Server] Error removing server marker during shutdown:', getErrorMessage(err));
             }

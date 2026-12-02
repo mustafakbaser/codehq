@@ -50,6 +50,7 @@ const worktreeProjects: WorktreeProjectGateway = {
   getProjectByPath: (projectPath) => projectsDb.getProjectPath(projectPath),
   createProject: (input) => createProject(input),
   restoreProject: (projectId) => restoreArchivedProject(projectId),
+  trustProjectSettings: (projectId) => projectsDb.updateSettingsTrustById(projectId, 'trusted'),
   archiveProject: (projectId) => deleteOrArchiveProject(projectId, false),
 };
 

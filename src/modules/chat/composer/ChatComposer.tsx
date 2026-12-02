@@ -68,6 +68,8 @@ type ChatComposerProps = {
   availablePermissionModes: PermissionMode[];
   onSelectPermissionMode: (mode: PermissionMode) => void;
   providerLabel: string;
+  /** The active provider's id, for wording that differs by provider. */
+  provider?: string;
   effort: string;
   availableEffortOptions: NonNullable<ProviderModelOption['effort']>['values'];
   onSelectEffort: (effort: string) => void;
@@ -161,6 +163,7 @@ export default function ChatComposer({
   availablePermissionModes,
   onSelectPermissionMode,
   providerLabel,
+  provider,
   effort,
   availableEffortOptions,
   onSelectEffort,
@@ -590,6 +593,7 @@ export default function ChatComposer({
               permissionModes={availablePermissionModes}
               onSelectPermissionMode={onSelectPermissionMode}
               providerLabel={providerLabel}
+              provider={provider}
             />
 
             {(isLoading || activity?.background) && hasAnyInput && !isRecording && !isTranscribing ? (

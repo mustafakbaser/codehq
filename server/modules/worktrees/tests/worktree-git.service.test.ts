@@ -50,6 +50,15 @@ test('parseWorktreeListPorcelain handles output without a trailing blank line', 
   assert.equal(entries[0].branch, 'main');
 });
 
+test('parseWorktreeListPorcelain keeps a path with a newline as one entry of -z output', () => {
+  const entries = parseWorktreeListPorcelain([
+    'worktree /home/user/repo', 'HEAD 1111111111111111111111111111111111111111', 'branch refs/heads/main', '',
+    'worktree /home/user/a\nworktree /etc', 'HEAD 2222222222222222222222222222222222222222', 'detached', '', '',
+  ].join('\0'));
+
+  assert.deepEqual(entries.map((entry) => entry.path), ['/home/user/repo', '/home/user/a\nworktree /etc']);
+});
+
 test('findWorktreeEntryByPath matches normalized paths', () => {
   const entries = parseWorktreeListPorcelain(SAMPLE_PORCELAIN);
   const found = findWorktreeEntryByPath(entries, '/home/user/repo-worktrees/feature-login/');

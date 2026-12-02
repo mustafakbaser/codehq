@@ -104,7 +104,8 @@ const PLUGIN_GIT_FAILURE_RULES: PluginGitFailureRule[] = [
 
 /** Removes `user:password@` from any URL git echoed, before the text is logged or sent to the client. */
 function redactUrlCredentials(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1');
+  // Up to the last `@` of the authority: a password may contain one.
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1');
 }
 
 /**
@@ -170,10 +171,10 @@ export function getPluginGitSpawnOptions(): Pick<SpawnOptions, 'env' | 'detached
 
 /**
  * Used by the plugin registry right after it spawns git with
- * getPluginGitSpawnOptions(). A git in its own session does not get the
- * Ctrl+C of the server's terminal, so if the server exits first, git's process
- * group is ended with it instead of finishing the clone or pull on its own.
- * The registry still waits for git's `close` as before.
+ * getPluginGitSpawnOptions(), or npm in a process group of its own. Such a child
+ * does not get the Ctrl+C of the server's terminal, so if the server exits
+ * first, its process group is ended with it instead of finishing on its own.
+ * The registry still waits for the child's `close` as before.
  */
 export function stopPluginGitOnServerExit(gitProcess: ChildProcess): void {
   const { pid } = gitProcess;

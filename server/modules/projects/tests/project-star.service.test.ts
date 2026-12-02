@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { projectsDb } from '@/modules/database/index.js';
 import { applyLegacyStarredProjectIds, toggleProjectStar } from '@/modules/projects/services/project-star.service.js';
+import type { ProjectSettingsTrust } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 type ProjectRow = {
@@ -11,6 +12,7 @@ type ProjectRow = {
   custom_project_name: string | null;
   isStarred: number;
   isArchived: number;
+  settings_trust: ProjectSettingsTrust;
 };
 
 test('toggleProjectStar throws when projectId is missing', () => {
@@ -54,6 +56,7 @@ test('toggleProjectStar flips star state and persists it', () => {
         custom_project_name: 'project-1',
         isStarred: 0,
         isArchived: 0,
+        settings_trust: 'undecided',
       }) as ProjectRow;
     projectsDb.updateProjectIsStarredById = (projectId: string, isStarred: boolean) => {
       capturedProjectId = projectId;
@@ -86,6 +89,7 @@ test('applyLegacyStarredProjectIds stars only valid, unstarred projects', () => 
           custom_project_name: 'A',
           isStarred: 0,
           isArchived: 0,
+          settings_trust: 'undecided',
         } as ProjectRow;
       }
 
@@ -96,6 +100,7 @@ test('applyLegacyStarredProjectIds stars only valid, unstarred projects', () => 
           custom_project_name: 'B',
           isStarred: 1,
           isArchived: 0,
+          settings_trust: 'undecided',
         } as ProjectRow;
       }
 

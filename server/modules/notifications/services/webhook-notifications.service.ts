@@ -146,8 +146,15 @@ const BLOCKED_IPV4_SUBNETS: ReadonlyArray<readonly [string, number]> = [
 const blockedAddresses = new net.BlockList();
 for (const [network, prefix] of BLOCKED_IPV4_SUBNETS) {
   blockedAddresses.addSubnet(network, prefix, 'ipv4');
-  // The same IPv4 address reached through a NAT64 gateway (64:ff9b::/96).
+  // The same IPv4 address reached through a NAT64 gateway (64:ff9b::/96), a
+  // 6to4 relay (2002::/16) or in the deprecated IPv4-compatible form (::/96).
   blockedAddresses.addSubnet(`64:ff9b::${network}`, 96 + prefix, 'ipv6');
+  const [a, b, c, d] = network.split('.').map(Number);
+  blockedAddresses.addSubnet(`2002:${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}::`, 16 + prefix, 'ipv6');
+  // ::0.0.0.0/104 holds the allowed loopback ::1; the unspecified :: is below.
+  if (network !== '0.0.0.0') {
+    blockedAddresses.addSubnet(`::${network}`, 96 + prefix, 'ipv6');
+  }
 }
 blockedAddresses.addAddress('::', 'ipv6'); // unspecified
 blockedAddresses.addSubnet('fe80::', 10, 'ipv6'); // link-local
@@ -164,9 +171,10 @@ function isBlockedAddress(address: string): boolean {
 
 /**
  * Checks a destination against the policy. Runs when the URL is saved and again
- * before every attempt, since a row may predate the current rules.
+ * before every attempt, since a row may predate the current rules. Web push
+ * delivery checks its endpoints with it too.
  */
-function checkWebhookUrl(rawUrl: string, allowHttp: boolean): { url: URL } | { errorCode: WebhookUrlErrorCode } {
+export function checkWebhookUrl(rawUrl: string, allowHttp: boolean): { url: URL } | { errorCode: WebhookUrlErrorCode } {
   if (!rawUrl || rawUrl.length > MAX_WEBHOOK_URL_LENGTH) {
     return { errorCode: 'WEBHOOK_URL_INVALID' };
   }
@@ -211,9 +219,10 @@ const URL_ERROR_MESSAGES: Record<WebhookUrlErrorCode, string> = {
 /**
  * Wraps a DNS lookup so a hostname that resolves to a blocked address fails
  * before the socket connects. The socket then connects to the address checked
- * here, so a rebinding DNS answer cannot swap it afterwards.
+ * here, so a rebinding DNS answer cannot swap it afterwards. Web push delivery
+ * connects through it too.
  */
-function createGuardedLookup(resolveHost: typeof dns.lookup): net.LookupFunction {
+export function createGuardedLookup(resolveHost: typeof dns.lookup): net.LookupFunction {
   return (hostname, options, callback) => {
     resolveHost(hostname, options, (error, address, family) => {
       if (error) {
@@ -225,7 +234,7 @@ function createGuardedLookup(resolveHost: typeof dns.lookup): net.LookupFunction
       // and IPv6, and for a single one otherwise.
       const addresses = Array.isArray(address) ? address.map((entry) => entry.address) : [address];
       if (addresses.some((candidate) => isBlockedAddress(candidate))) {
-        const blockedError: NodeJS.ErrnoException = new Error('Webhook destination resolves to a blocked address');
+        const blockedError: NodeJS.ErrnoException = new Error('Notification destination resolves to a blocked address');
         blockedError.code = 'EWEBHOOKBLOCKED';
         callback(blockedError, address, family);
         return;

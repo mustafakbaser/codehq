@@ -347,3 +347,113 @@ test('providerMcpService global adder writes to all providers and rejects unsupp
   }
 });
 
+
+const PROJECT_CONFIG_FILES = [
+  ['claude', '.mcp.json'],
+  ['codex', path.join('.codex', 'config.toml')],
+  ['cursor', path.join('.cursor', 'mcp.json')],
+  ['opencode', 'opencode.json'],
+] as const;
+
+test('MCP config files are written for the owner only', { concurrency: false, skip: process.platform === 'win32' }, async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'llm-mcp-mode-'));
+  const workspacePath = path.join(tempRoot, 'workspace');
+  await fs.mkdir(workspacePath, { recursive: true });
+
+  const restoreHomeDir = patchHomeDir(tempRoot);
+  const previousUmask = process.umask(0o022);
+  try {
+    for (const [provider, relativePath] of PROJECT_CONFIG_FILES) {
+      for (const scope of ['user', 'project'] as const) {
+        await providerMcpService.upsertProviderMcpServer(provider, {
+          name: 'secret-server',
+          scope,
+          transport: 'stdio',
+          command: 'npx',
+          env: { API_KEY: 'secret' },
+          workspacePath,
+        });
+      }
+      const projectInfo = await fs.stat(path.join(workspacePath, relativePath));
+      assert.equal(projectInfo.mode & 0o777, 0o600, `${provider} project config`);
+    }
+
+    for (const relativePath of [
+      '.claude.json',
+      path.join('.codex', 'config.toml'),
+      path.join('.cursor', 'mcp.json'),
+      path.join('.config', 'opencode', 'opencode.json'),
+    ]) {
+      const info = await fs.stat(path.join(tempRoot, relativePath));
+      assert.equal(info.mode & 0o777, 0o600, relativePath);
+    }
+  } finally {
+    process.umask(previousUmask);
+    restoreHomeDir();
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('a project MCP config that links out of the project is not written through', { concurrency: false, skip: process.platform === 'win32' }, async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'llm-mcp-link-'));
+  const workspacePath = path.join(tempRoot, 'workspace');
+  await fs.mkdir(workspacePath, { recursive: true });
+
+  const restoreHomeDir = patchHomeDir(tempRoot);
+  try {
+    for (const [provider, relativePath] of PROJECT_CONFIG_FILES) {
+      const outsidePath = path.join(tempRoot, `outside-${provider}`);
+      const original = provider === 'codex' ? '' : '{}';
+      await fs.writeFile(outsidePath, original, 'utf8');
+      const configPath = path.join(workspacePath, relativePath);
+      await fs.mkdir(path.dirname(configPath), { recursive: true });
+      await fs.symlink(outsidePath, configPath);
+
+      await assert.rejects(
+        providerMcpService.upsertProviderMcpServer(provider, {
+          name: 'secret-server',
+          scope: 'project',
+          transport: 'stdio',
+          command: 'npx',
+          env: { API_KEY: 'secret' },
+          workspacePath,
+        }),
+        (error: unknown) => error instanceof AppError && error.code === 'PATH_OUTSIDE_ROOT',
+        provider,
+      );
+      assert.equal(await fs.readFile(outsidePath, 'utf8'), original, provider);
+    }
+  } finally {
+    restoreHomeDir();
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('a server with values and no chosen scope or project goes to the user config', { concurrency: false }, async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'llm-mcp-scope-'));
+  const workspacePath = path.join(tempRoot, 'workspace');
+  await fs.mkdir(workspacePath, { recursive: true });
+
+  const restoreHomeDir = patchHomeDir(tempRoot);
+  try {
+    const base = { name: 'server', transport: 'stdio', command: 'npx' } as const;
+    const withValues = await providerMcpService.upsertProviderMcpServer('claude', { ...base, env: { API_KEY: 'secret' } });
+    assert.equal(withValues.scope, 'user');
+
+    // An explicit choice, or a named project, is kept.
+    const named = await providerMcpService.upsertProviderMcpServer('claude', { ...base, env: { API_KEY: 'secret' }, workspacePath });
+    assert.equal(named.scope, 'project');
+    const chosen = await providerMcpService.upsertProviderMcpServer('claude', {
+      ...base,
+      scope: 'project',
+      env: { API_KEY: 'secret' },
+      workspacePath,
+    });
+    assert.equal(chosen.scope, 'project');
+    const plain = await providerMcpService.upsertProviderMcpServer('claude', { ...base, workspacePath });
+    assert.equal(plain.scope, 'project');
+  } finally {
+    restoreHomeDir();
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});

@@ -5,6 +5,8 @@ import { mergeWorktree } from '@/modules/worktrees/services/worktree-merge.servi
 import type { GitCommandResult } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
+const SOURCE_COMMIT = '2222222222222222222222222222222222222222';
+
 const PORCELAIN = [
   'worktree /home/user/repo',
   'HEAD 1111111111111111111111111111111111111111',
@@ -24,6 +26,8 @@ type FakeRunnerOptions = {
   /** When true, `git merge` fails and reports one conflicted file. */
   mergeConflicts?: boolean;
   rollbackFails?: boolean;
+  /** Commit the source branch points at after the merge. */
+  branchTip?: string;
 };
 
 function createFakeRunner(options: FakeRunnerOptions = {}) {
@@ -38,6 +42,10 @@ function createFakeRunner(options: FakeRunnerOptions = {}) {
     if (args[0] === 'status') {
       const isDirty = (options.dirtyPaths ?? []).some((dirtyPath) => cwd.includes(dirtyPath));
       return { stdout: isDirty ? ' M file.txt\n' : '', stderr: '' };
+    }
+
+    if (args[0] === 'rev-parse') {
+      return { stdout: `${options.branchTip ?? SOURCE_COMMIT}\n`, stderr: '' };
     }
 
     if (args[0] === 'merge' && options.mergeConflicts) {
@@ -93,7 +101,7 @@ test('mergeWorktree squash-merges into the main worktree branch', async () => {
 
   const mergeCall = calls.find((call) => call.args[0] === 'merge');
   assert.ok(mergeCall, 'expected a merge call');
-  assert.deepEqual(mergeCall.args, ['merge', '--squash', 'feature/login']);
+  assert.deepEqual(mergeCall.args, ['merge', '--squash', SOURCE_COMMIT]);
   // Squash merges run in the main worktree, never in the source worktree.
   assert.ok(mergeCall.cwd.endsWith('repo'));
 
@@ -117,7 +125,7 @@ test('mergeWorktree performs a regular --no-ff merge with a custom message', asy
 
   const mergeCall = calls.find((call) => call.args[0] === 'merge');
   assert.ok(mergeCall);
-  assert.deepEqual(mergeCall.args, ['merge', '--no-ff', 'feature/login', '-m', 'Land the login feature']);
+  assert.deepEqual(mergeCall.args, ['merge', '--no-ff', '-m', 'Land the login feature', SOURCE_COMMIT]);
 });
 
 test('mergeWorktree rejects when the source worktree is dirty', async () => {
@@ -195,6 +203,21 @@ test('mergeWorktree preserves merge success when optional worktree cleanup fails
   assert.equal(result.mergedBranch, 'feature/login');
   assert.equal(result.removedWorktree, null);
   assert.equal(result.cleanupError, 'cleanup unavailable');
+});
+
+test('mergeWorktree keeps a branch that received commits during the merge', async () => {
+  const { runner } = createFakeRunner({ branchTip: '3333333333333333333333333333333333333333' });
+  const result = await mergeWorktree(
+    {
+      projectPath: '/home/user/repo',
+      worktreePath: '/home/user/repo-worktrees/feature-login',
+      removeAfterMerge: true,
+    },
+    createDependencies(runner),
+  );
+
+  assert.equal(result.removedWorktree, null);
+  assert.match(result.cleanupError ?? '', /changed during the merge/);
 });
 
 test('mergeWorktree refuses to merge the main worktree into itself', async () => {

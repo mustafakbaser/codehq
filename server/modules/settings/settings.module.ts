@@ -7,6 +7,7 @@ import {
 import {
   createNotificationEvent,
   getPublicKey,
+  isAllowedPushEndpoint,
   notifyUserIfEnabled,
 } from '@/modules/notifications/index.js';
 
@@ -39,6 +40,7 @@ const settingsService = createSettingsService({
     notifyUser: (userId, event) => notifyUserIfEnabled({ userId, event }),
   },
   pushSubscriptions: {
+    isAllowedEndpoint: isAllowedPushEndpoint,
     save: (userId, endpoint, p256dh, auth) =>
       pushSubscriptionsDb.saveSubscription(userId, endpoint, p256dh, auth),
     remove: (endpoint) => pushSubscriptionsDb.removeSubscription(endpoint),

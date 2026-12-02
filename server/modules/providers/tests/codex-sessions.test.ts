@@ -6,7 +6,12 @@ import test from 'node:test';
 
 import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
 import { CodexSessionSynchronizer } from '@/modules/providers/list/codex/codex-session-synchronizer.provider.js';
-import { CodexSessionsProvider, parseCodexExecScript, readCodexMemoryCitations } from '@/modules/providers/list/codex/codex-sessions.provider.js';
+import {
+  CodexSessionsProvider,
+  parseCodexExecScript,
+  readCodexMemoryCitations,
+  readCodexProposedPlan,
+} from '@/modules/providers/list/codex/codex-sessions.provider.js';
 
 const patchHomeDir = (nextHomeDir: string) => {
   const original = os.homedir;
@@ -550,6 +555,78 @@ test('an exec script that updates the plan yields the steps it set', () => {
       { content: 'Identify the project', status: 'pending' },
     ],
   }]);
+});
+
+const CALL_LIKE_LINES = Array.from({ length: 100 }, () => '+tools.apply_patch(').join('\\n');
+const patchScript = (body: string) => `*** Begin Patch\\n*** Add File: notes.txt\\n${body}\\n*** End Patch`;
+
+test('call-like text inside a patch is not a call, whether the patch is a variable or inline', () => {
+  for (const script of [
+    `const patch = "${patchScript(CALL_LIKE_LINES)}";\nawait tools.apply_patch(patch);`,
+    `await tools.apply_patch("${patchScript(CALL_LIKE_LINES)}");`,
+    `await tools.apply_patch(\`${patchScript(CALL_LIKE_LINES)}\`);`,
+  ]) {
+    const operations = parseCodexExecScript(script);
+    assert.equal(operations.length, 1, script.slice(0, 40));
+    assert.equal(operations[0].kind, 'patch');
+  }
+});
+
+test('nested call-like text that quotes its own patch still yields one operation', () => {
+  const nested = Array.from({ length: 100 }, () => "+tools.apply_patch('*** Begin Patch')").join('\\n');
+  const operations = parseCodexExecScript(`const patch = "${patchScript(nested)}";\nawait tools.apply_patch(patch);`);
+  assert.equal(operations.length, 1);
+});
+
+test('each patch of a script is read once, and calls in comments are not read at all', () => {
+  const operations = parseCodexExecScript([
+    "// don't run tools.shell_command({command:'rm x'})",
+    "/* tools.shell_command({command:'rm y'}) */",
+    'const first = "*** Begin Patch\\n*** Add File: a\\n+a\\n*** End Patch";',
+    'const second = "*** Begin Patch\\n*** Add File: b\\n+b\\n*** End Patch";',
+    'await tools.apply_patch(first);',
+    'await tools.apply_patch(second);',
+    'const out = await tools.shell_command({command: "echo \'(\' | sed s/`x`/y/"});',
+    'text(`${await tools.exec_command({cmd: "ls"})}`);',
+  ].join('\n'));
+
+  assert.deepEqual(operations.map((operation) => operation.kind), ['patch', 'patch', 'shell', 'shell']);
+  assert.match((operations[0] as { patch: string }).patch, /Add File: a/);
+  assert.match((operations[1] as { patch: string }).patch, /Add File: b/);
+  assert.equal((operations[3] as { command: string }).command, 'ls');
+});
+
+/** Generous against a slow machine; the quadratic versions took minutes at these sizes. */
+const assertQuick = (label: string, run: () => void) => {
+  const startedAt = performance.now();
+  run();
+  const elapsed = performance.now() - startedAt;
+  assert.ok(elapsed < 1500, `${label} took ${Math.round(elapsed)} ms`);
+};
+
+test('Codex text parsing stays linear on hostile input', () => {
+  const size = 256 * 1024;
+  assertQuick('plan with a long run of spaces', () => {
+    assert.ok(readCodexProposedPlan(`<proposed_plan>x${' '.repeat(size)}x`));
+  });
+  assertQuick('unclosed citations', () => {
+    readCodexMemoryCitations(`${'<oai-mem-citation>'.repeat(size / 18)}x`);
+    readCodexMemoryCitations(`<oai-mem-citation>${'<citation_entries>'.repeat(size / 18)}</oai-mem-citation>`);
+  });
+  assertQuick('unbalanced calls', () => {
+    parseCodexExecScript('tools.x('.repeat(size / 8));
+    parseCodexExecScript('tools.shell_command("'.repeat(size / 21));
+  });
+  assertQuick('unclosed arrays', () => {
+    parseCodexExecScript(`tools.shell_command(x);${'const a=['.repeat(size / 9)}`);
+  });
+});
+
+test('a proposed plan is read with and without its closing tag', () => {
+  assert.equal(readCodexProposedPlan('<proposed_plan>\n# Plan\n- a\n</PROPOSED_PLAN>  \n'), '# Plan\n- a');
+  assert.equal(readCodexProposedPlan('<proposed_plan>\n# Plan'), '# Plan');
+  assert.equal(readCodexProposedPlan('<proposed_plan></proposed_plan>'), null);
+  assert.equal(readCodexProposedPlan('Plain text'), null);
 });
 
 

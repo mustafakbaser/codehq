@@ -26,20 +26,19 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
   private readonly claudeHome = path.join(os.homedir(), '.claude');
 
   /**
-   * Returns true when a JSONL file is a subagent transcript or tool result
-   * rather than a top-level session.
+   * Returns true for a file the CLI writes a session's own transcript to:
+   * `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`, and nothing deeper.
    *
-   * Claude stores subagent transcripts under a `subagents/` directory and
-   * tool results under a `tool-results/` directory, e.g.
-   * `~/.claude/projects/<encoded-cwd>/<session-id>/subagents/agent-<id>.jsonl`.
-   * Those files repeat the parent session's `sessionId`, so indexing them as
-   * standalone sessions overwrites the parent row's `jsonl_path` and corrupts
-   * the main session record. The recursive scan in `synchronize()` reaches
-   * them, so both entry points must skip them.
+   * Subagent transcripts, tool results, workflow journals and the model's
+   * memory folder live below that level, and repeat or may contain any
+   * `sessionId`. Indexing one as a session would overwrite that session's
+   * transcript path and working directory. The recursive scan in
+   * `synchronize()` reaches them, so both entry points must skip them.
    */
-  private isSubagentTranscript(filePath: string): boolean {
-    const pathParts = path.normalize(filePath).split(path.sep);
-    return pathParts.includes('subagents') || pathParts.includes('tool-results');
+  private isSessionTranscript(filePath: string): boolean {
+    const relativePath = path.relative(path.join(this.claudeHome, 'projects'), filePath);
+    const pathParts = relativePath.split(path.sep);
+    return pathParts.length === 2 && pathParts[0] !== '..' && !path.isAbsolute(relativePath);
   }
 
   /**
@@ -55,7 +54,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
 
     let processed = 0;
     for (const filePath of files) {
-      if (this.isSubagentTranscript(filePath)) {
+      if (!this.isSessionTranscript(filePath)) {
         continue;
       }
 
@@ -87,7 +86,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
     if (!filePath.endsWith('.jsonl')) {
       return null;
     }
-    if (this.isSubagentTranscript(filePath)) {
+    if (!this.isSessionTranscript(filePath)) {
       return null;
     }
 
@@ -116,12 +115,15 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
     filePath: string,
     nameMap: Map<string, string>
   ): Promise<ParsedSession | null> {
+    // The CLI names a transcript after its session, so rows that carry another
+    // session's id (copied into a fork, or an older layout's agent transcript)
+    // say nothing about this one.
+    const sessionId = path.basename(filePath, '.jsonl');
     const parsed = await extractFirstValidJsonlData(filePath, (rawData) => {
       const data = rawData as Record<string, unknown>;
-      const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined;
       const projectPath = typeof data.cwd === 'string' ? data.cwd : undefined;
 
-      if (!sessionId || !projectPath) {
+      if (data.sessionId !== sessionId || !projectPath) {
         return null;
       }
 

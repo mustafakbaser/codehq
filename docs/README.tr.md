@@ -102,6 +102,8 @@ Yazdırdığı adresi açıp sayfayı ana ekrana ekleyin.
 | `SERVER_PORT` | `3001` | Arayüzün ve API'nin portu |
 | `HOST` | `0.0.0.0` | Dinlenecek adres. `127.0.0.1` yalnızca bu bilgisayara açar |
 | `DATABASE_PATH` | `~/.cloudcli/auth.db` | Hesap, tercihler ve oturum dizini |
+| `CLOUDCLI_ALLOWED_ORIGINS` | yok | Sayfaları sunucuyu çağırabilecek diğer web adresleri, virgülle ayrılır. Örnek: `https://code.example.com` |
+| `CLOUDCLI_ALLOWED_HOSTS` | yok | İlk hesabın oluşturulabileceği alan adları, virgülle ayrılır |
 | `CLAUDE_CLI_PATH` | `claude` | Claude Code komutu |
 | `CONTEXT_WINDOW` | `160000` | Claude gerçek değeri bildirene kadar varsayılan pencere |
 
@@ -114,7 +116,20 @@ komut çalıştırabilir. Erişimi bir terminale erişim gibi düşünün.
 
 - **Portu internete açmayın.** VPN ya da TLS'li bir ters vekil sunucu kullanın.
 - Sunucu varsayılan olarak **tüm ağ arayüzlerini** dinler. Yalnızca bu bilgisayar kullanacaksa `HOST=127.0.0.1` yapın.
-- Tek hesap vardır ve onu ilk giren oluşturur. İlk açılışta hemen, güçlü bir parolayla hesabınızı oluşturun.
+- Tek hesap vardır ve onu ilk giren oluşturur. İlk açılışta hemen, en az 12 karakterlik güçlü bir parolayla hesabınızı
+  oluşturun. Hesap `localhost` ya da bir IP adresi üzerinden, veya `CLOUDCLI_ALLOWED_HOSTS` ya da
+  `CLOUDCLI_ALLOWED_ORIGINS` içinde yazan bir adla oluşturulabilir.
+- Başka sitelerin sayfaları sunucuyu çağıramaz. Ters vekil sunucu `Host` başlığını portuyla birlikte iletmelidir
+  (nginx'te `proxy_set_header Host $http_host;`). İletmiyorsa adresini `CLOUDCLI_ALLOWED_ORIGINS` içine yazın.
+- Başarısız girişler adres başına yavaşlatılır. Aynı bilgisayardaki vekil sunucu `X-Forwarded-For` göndermezse bütün
+  ziyaretçileri tek adres sayılır.
+- İsteğe bağlı `API_KEY` yalnızca `/api` isteklerini kapsar. WebSocket bağlantıları (sohbet, terminal) giriş
+  belirtecine dayanır.
+- Çıkış yapmak o girişi sunucuda sonlandırır ve açık bağlantılarını kapatır.
+- Bir proje, kendiliğinden komut çalıştıran Claude ayarları taşıyabilir: hook'lar, MCP sunucuları, kimlik bilgisi
+  yardımcıları. Bunlar ancak projeye güvendiğinizi onaylarsanız yüklenir. O zamana kadar Claude orada yalnızca sizin
+  ayarlarınızla, yani projenin `CLAUDE.md` dosyası, becerileri ve `.mcp.json` dosyası olmadan çalışır. Kararı proje
+  satırındaki kalkandan değiştirebilirsiniz. Cursor, Codex ve OpenCode proje dosyalarında kendi kurallarını uygular.
 - Onay sormayan izin modlarını yalnızca kaybetmeyi göze aldığınız ortamlarda kullanın.
 
 Güvenlik açığı bulursanız herkese açık yazmayın, [GitHub profili](https://github.com/mustafakbaser) üzerinden ulaşın.

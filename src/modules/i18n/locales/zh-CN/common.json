@@ -288,7 +288,6 @@
     "viewFullRelease": "查看完整发布",
     "updateProgress": "更新进度：",
     "manualUpgrade": "手动升级：",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "或点击'立即更新'以自动运行更新。",
     "updateCompleted": "更新成功完成！",
     "restartServer": "请重启服务器以应用更改。",
@@ -431,5 +430,35 @@
     "taskRowNotLoaded": "此任务在本次对话中较早时已启动，点击加载",
     "taskOfAgent": "由本次会话中的某个智能体启动"
   },
-  "cancel": "取消"
+  "cancel": "取消",
+  "projectTrust": {
+    "title": "信任此项目自带的 Claude 设置吗？",
+    "description": "这些设置可以在这台计算机上自行运行命令、启动 MCP 服务器、批准工具并更改请求的去向。仅在您知道是谁编写时才信任。如果不信任，Claude 在此只使用您自己的设置。该决定适用于从现在起启动的 Claude 运行，以及这些文件以后的更改。",
+    "state": {
+      "undecided": "尚未决定。设置已关闭。",
+      "trusted": "已信任。Claude 会加载这些设置。",
+      "restricted": "未信任。设置已关闭。"
+    },
+    "contents": "项目内容",
+    "empty": "此文件夹目前没有 Claude 设置。",
+    "effects": {
+      "hook": "钩子",
+      "helper": "命令设置",
+      "mcp": "MCP 服务器",
+      "env": "环境变量",
+      "permission": "无需询问即允许"
+    },
+    "files": "Claude 将加载的文件",
+    "incomplete": "此文件夹中还有未列出的内容，或有无法读取的内容。",
+    "errors": {
+      "load": "无法读取项目设置。设置保持关闭。",
+      "save": "无法保存决定。请重试。"
+    },
+    "continueWithout": "不使用并继续",
+    "trust": "信任此项目",
+    "stopTrusting": "停止信任",
+    "notice": "Claude 运行时未使用此项目自带的设置。",
+    "review": "查看",
+    "menu": "项目信任"
+  }
 }

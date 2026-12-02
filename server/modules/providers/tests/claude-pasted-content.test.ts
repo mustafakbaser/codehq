@@ -64,3 +64,18 @@ test('an unclosed, unopened or bare tag is never half-stripped', () => {
 test('a message without any wrapper keeps its surrounding whitespace', () => {
   assert.equal(userText('  plain text\n'), '  plain text\n');
 });
+
+test('an id-less closing tag ends a wrapper, and the nearest closing tag wins', () => {
+  assert.equal(userText('<pasted_content id="a">\nx\n</pasted_content>'), 'x');
+  assert.equal(userText('<pasted_content id="a">\nx\n</pasted_content> y </pasted_content id="a">'), 'x y </pasted_content id="a">');
+});
+
+test('a message full of unclosed tags is read in one pass', () => {
+  const opening = '<pasted_content id="aa">';
+  const text = `${opening.repeat(40_000)}</pasted_content id="bb">`;
+  const commands = `<command-name>${'<command-args>'.repeat(40_000)}`;
+  const startedAt = performance.now();
+  assert.equal(userText(text), text);
+  userText(commands);
+  assert.ok(performance.now() - startedAt < 1500);
+});

@@ -43,7 +43,7 @@ import {
   getReportedClaudeContextWindow,
   rememberClaudeContextWindow
 } from '@/modules/providers/services/provider-token-usage.service.js';
-import { createCompleteMessage, createNormalizedMessage, errorMessage } from '@/shared/utils.js';
+import { createCompleteMessage, createNormalizedMessage, errorMessage, readObjectRecord } from '@/shared/utils.js';
 import type {
   AnyRecord,
   BackgroundTaskSummary,
@@ -329,12 +329,40 @@ function resolveToolApproval(requestId: string, decision: ToolApprovalDecision) 
   }
 }
 
-// Match stored permission entries against a tool + input combo.
-// This only supports exact tool names and the Bash(command:*) shorthand
-// used by the UI; it intentionally does not implement full glob semantics,
-// introduced to stay consistent with the UI's "Allow rule" format.
-function matchesToolPermission(entry: string, toolName: string, input: unknown) {
-  if (!entry || !toolName) {
+/** Reads the shell command out of a Bash tool call's input. */
+function readBashCommand(input: unknown): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  const command = readObjectRecord(input)?.command;
+  return typeof command === 'string' ? command : '';
+}
+
+// Characters that let one command line run something besides the program it
+// starts with, or that change how the shell splits it: separators, pipes,
+// redirections, substitutions, escapes and control characters. Quotes are not
+// here: without any of these they can only group the arguments of that one
+// program. Must stay in step with `chatPermissions.ts` in the chat module,
+// which decides what "Allow & remember" may save.
+// eslint-disable-next-line no-control-regex
+const COMPOUND_SHELL_SYNTAX = /[;&|<>`$()\\\u0000-\u0008\u000a-\u001f\u007f]/;
+
+// `NAME=value command` starts `command` with a changed environment (PATH,
+// LD_PRELOAD), so its first word says nothing about what runs.
+const LEADING_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+
+/**
+ * Whether an allow entry covers a tool call without asking.
+ *
+ * Supports exact tool names, `Bash(command)` and the `Bash(prefix:*)` shorthand
+ * the UI saves; full glob semantics are the CLI's business. A Bash entry covers
+ * one simple command, and a prefix ends at a word boundary: `Bash(git status:*)`
+ * covers `git status -s` but neither `git statusfoo` nor `git status; ls`. The
+ * CLI judges the parts of a compound command itself before it asks here, so
+ * everything else goes to the person.
+ */
+function isAllowedByEntry(entry: unknown, toolName: string, input: unknown): boolean {
+  if (typeof entry !== 'string' || !entry || !toolName) {
     return false;
   }
 
@@ -342,25 +370,44 @@ function matchesToolPermission(entry: string, toolName: string, input: unknown) 
     return true;
   }
 
-  const bashMatch = entry.match(/^Bash\((.+):\*\)$/);
-  if (toolName === 'Bash' && bashMatch) {
-    const allowedPrefix = bashMatch[1];
-    let command = '';
-
-    if (typeof input === 'string') {
-      command = input.trim();
-    } else if (input && typeof input === 'object' && typeof (input as AnyRecord).command === 'string') {
-      command = (input as AnyRecord).command.trim();
-    }
-
-    if (!command) {
-      return false;
-    }
-
-    return command.startsWith(allowedPrefix);
+  const rule = toolName === 'Bash' ? /^Bash\(([\s\S]+)\)$/.exec(entry)?.[1] : undefined;
+  if (rule === undefined) {
+    return false;
   }
 
-  return false;
+  const command = readBashCommand(input).replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+  if (!command || COMPOUND_SHELL_SYNTAX.test(command)) {
+    return false;
+  }
+
+  if (!rule.endsWith(':*')) {
+    return command === rule;
+  }
+
+  const prefix = rule.slice(0, -2).trimEnd();
+  if (!prefix || LEADING_ASSIGNMENT.test(command)) {
+    return false;
+  }
+  return command === prefix || command.startsWith(`${prefix} `) || command.startsWith(`${prefix}\t`);
+}
+
+/**
+ * Whether a blocked entry refuses a tool call. Deliberately looser than
+ * `isAllowedByEntry`: no word boundary and no look at what follows the prefix,
+ * so a command that starts with a blocked one is refused whatever comes after.
+ */
+function isBlockedByEntry(entry: unknown, toolName: string, input: unknown): boolean {
+  if (typeof entry !== 'string' || !entry || !toolName) {
+    return false;
+  }
+
+  if (entry === toolName) {
+    return true;
+  }
+
+  const prefix = toolName === 'Bash' ? /^Bash\((.+):\*\)$/.exec(entry)?.[1] : undefined;
+  const command = readBashCommand(input).trim();
+  return Boolean(prefix && command && command.startsWith(prefix));
 }
 
 /**
@@ -385,7 +432,7 @@ export function buildClaudeSdkEnv(hostEnv: NodeJS.ProcessEnv = process.env): Nod
 
 export function mapCliOptionsToSDK(options: AnyRecord = {}) {
   const {
-    providerSessionId, cwd, toolsSettings, permissionMode, effort, resumeAnchorId, resumeFromScratch, enforcePermissionMode,
+    providerSessionId, cwd, toolsSettings, permissionMode, effort, resumeAnchorId, resumeFromScratch,
   } = options;
 
   const sdkOptions: AnyRecord = {};
@@ -405,12 +452,11 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     sdkOptions.cwd = cwd;
   }
 
-  // A chat turn's 'default' means "whatever the user's settings say", so it is left unset and the SDK applies
-  // permissions.defaultMode. A caller that explicitly asked for a mode (the Agent API) gets exactly that mode,
-  // including 'default', so a user-level bypass setting cannot silently skip the approvals it asked for.
-  if (permissionMode && (permissionMode !== 'default' || enforcePermissionMode === true)) {
-    sdkOptions.permissionMode = permissionMode;
-  }
+  // The mode is always explicit. Left unset, the SDK falls back to a
+  // `permissions.defaultMode` from any settings the session loads, project files
+  // included, or to the account's own default, and either could skip the
+  // approvals a chat in Default promises.
+  sdkOptions.permissionMode = permissionMode || 'default';
 
   const settings = toolsSettings || {
     allowedTools: [],
@@ -455,7 +501,31 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     preset: 'claude_code'
   };
 
-  sdkOptions.settingSources = ['project', 'user', 'local'];
+  // A project's own settings can run commands (hooks, MCP servers, credential
+  // helpers) and change where requests go, so only a project the person trusted
+  // loads them. Without it nothing from the folder is read, and only the MCP
+  // servers passed in `mcpServers`, the user's own, start: `settingSources` alone
+  // would still leave `.mcp.json` to the CLI.
+  if (options.projectSettingsTrusted === true) {
+    sdkOptions.settingSources = ['project', 'user', 'local'];
+  } else {
+    sdkOptions.settingSources = ['user'];
+    sdkOptions.strictMcpConfig = true;
+  }
+
+  // A run that only turns its prompt into text (a commit message) gets no tools,
+  // and nothing the project ships can add any: no settings files, hooks or MCP
+  // servers. It leaves no transcript and never resumes one.
+  if (options.textOnly === true) {
+    sdkOptions.tools = [];
+    sdkOptions.allowedTools = [];
+    sdkOptions.disallowedTools = [];
+    sdkOptions.permissionMode = 'dontAsk';
+    sdkOptions.settingSources = [];
+    sdkOptions.strictMcpConfig = true;
+    sdkOptions.persistSession = false;
+    return sdkOptions;
+  }
 
   // The SDK resumes with the provider-native session id, never the app id.
   // `resumeFromScratch` is set when the very first prompt of a conversation was
@@ -1337,9 +1407,11 @@ async function queryClaudeSDK(
       providerSessionId,
       model: resolvedModel || options.model,
       effortModels,
+      // Set after the spread: the client's options must not decide this.
+      projectSettingsTrusted: await context.isProjectSettingsTrusted(options.cwd),
     });
 
-    const mcpServers = await loadMcpConfig(options.cwd);
+    const mcpServers = options.textOnly === true ? null : await loadMcpConfig(options.cwd);
     if (mcpServers) {
       sdkOptions.mcpServers = mcpServers;
     }
@@ -1387,7 +1459,7 @@ async function queryClaudeSDK(
     // its caller passed `unattended: false`) has nobody to show the form to, so
     // it leaves the callback unset: the SDK then declines at once, rather than
     // the run waiting on an answer that cannot come.
-    if (!options.unattended) {
+    if (!options.unattended && options.textOnly !== true) {
       sdkOptions.onElicitation = async (request: ElicitationRequest, elicitationOptions: { signal: AbortSignal }) => {
         const requestId = createRequestId();
         const input = {
@@ -1442,6 +1514,10 @@ async function queryClaudeSDK(
     // tools to a PreToolUse hook (runs before the mode check) if we need them
     // to work in those modes.
     sdkOptions.canUseTool = async (toolName: string, input: unknown, context?: { signal?: AbortSignal }) => {
+      if (options.textOnly === true) {
+        return { behavior: 'deny', message: 'This run has no tools' };
+      }
+
       const requiresInteraction = TOOLS_REQUIRING_INTERACTION.has(toolName);
 
       if (!requiresInteraction) {
@@ -1450,14 +1526,14 @@ async function queryClaudeSDK(
         }
 
         const isDisallowed = (sdkOptions.disallowedTools || []).some((entry: string) =>
-          matchesToolPermission(entry, toolName, input)
+          isBlockedByEntry(entry, toolName, input)
         );
         if (isDisallowed) {
           return { behavior: 'deny', message: 'Tool disallowed by settings' };
         }
 
         const isAllowed = (sdkOptions.allowedTools || []).some((entry: string) =>
-          matchesToolPermission(entry, toolName, input)
+          isAllowedByEntry(entry, toolName, input)
         );
         if (isAllowed) {
           return { behavior: 'allow', updatedInput: input };

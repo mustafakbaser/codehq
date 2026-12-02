@@ -249,7 +249,6 @@
     "viewFullRelease": "Voir les notes de version complètes",
     "updateProgress": "Progression de la mise à jour :",
     "manualUpgrade": "Mise à jour manuelle :",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "Ou cliquez sur « Mettre à jour maintenant » pour lancer la mise à jour automatiquement.",
     "updateCompleted": "Mise à jour effectuée avec succès !",
     "restartServer": "Veuillez redémarrer le serveur pour appliquer les modifications.",
@@ -269,5 +268,35 @@
       "closeSidebar": "Masquer la barre latérale",
       "resizeSidebar": "Redimensionner la barre latérale"
     }
+  },
+  "projectTrust": {
+    "title": "Faire confiance aux réglages Claude de ce projet ?",
+    "description": "Ils peuvent exécuter d'eux-mêmes des commandes sur cet ordinateur, démarrer des serveurs MCP, autoriser des outils et changer la destination des requêtes. Ne leur faites confiance que si vous savez qui les a écrits. Sans cela, Claude travaille ici avec vos seuls réglages. La décision vaut pour les exécutions de Claude lancées à partir de maintenant et pour les modifications ultérieures de ces fichiers.",
+    "state": {
+      "undecided": "Pas encore décidé. Les réglages sont désactivés.",
+      "trusted": "Projet de confiance. Claude charge les réglages.",
+      "restricted": "Projet non approuvé. Les réglages sont désactivés."
+    },
+    "contents": "Contenu du projet",
+    "empty": "Ce dossier ne contient aucun réglage Claude pour l'instant.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Réglage de commande",
+      "mcp": "Serveur MCP",
+      "env": "Variable d'environnement",
+      "permission": "Autorisé sans demander"
+    },
+    "files": "Fichiers que Claude chargerait",
+    "incomplete": "Le dossier contient plus que ce qui est affiché, ou un élément illisible.",
+    "errors": {
+      "load": "Les réglages du projet n'ont pas pu être lus. Ils restent désactivés.",
+      "save": "La décision n'a pas pu être enregistrée. Réessayez."
+    },
+    "continueWithout": "Continuer sans eux",
+    "trust": "Faire confiance à ce projet",
+    "stopTrusting": "Ne plus faire confiance",
+    "notice": "Claude fonctionne sans les réglages de ce projet.",
+    "review": "Examiner",
+    "menu": "Confiance du projet"
   }
 }

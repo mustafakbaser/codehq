@@ -48,7 +48,8 @@ test('git init does not run when repository validation fails for an execution er
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  assert.deepEqual(commands, [['rev-parse', '--is-inside-work-tree']]);
+  assert.equal(commands.length, 1);
+  assert.deepEqual(commands[0].slice(-2), ['rev-parse', '--is-inside-work-tree']);
 });
 
 test('delete branch parses force and uses Git force deletion', async () => {
@@ -98,7 +99,7 @@ test('delete branch parses force and uses Git force deletion', async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  assert.deepEqual(commands.at(-1), ['branch', '-D', '--', 'feature/unmerged']);
+  assert.deepEqual(commands.at(-1)?.slice(-4), ['branch', '-D', '--', 'feature/unmerged']);
 });
 
 test('delete branch rejects a non-boolean force value before running Git', async () => {

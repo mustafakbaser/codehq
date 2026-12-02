@@ -7,8 +7,6 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     
-    <!-- Prism.js for syntax highlighting -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
     
     <style>
         * {
@@ -359,10 +357,22 @@
             display: block;
         }
 
-        pre[class*="language-"] {
+        pre {
             margin: 0 0 1.5rem 0;
+            padding: 1rem;
             border-radius: 6px;
+            background: #2d2d2d;
             font-size: 0.8125rem;
+            line-height: 1.5;
+            overflow-x: auto;
+        }
+
+        pre code {
+            padding: 0;
+            background: none;
+            border-radius: 0;
+            font-size: inherit;
+            color: #e6edf3;
         }
 
         .example-block {
@@ -454,7 +464,7 @@
 
                     <section id="authentication">
                         <h2>Authentication</h2>
-                        <p>All API requests require authentication using an API key in the <code>X-API-Key</code> header.</p>
+                        <p>All API requests require authentication using an API key in the <code>X-API-Key</code> header. On a server that sets the global <code>API_KEY</code>, which uses that header, send the key as <code>Authorization: Bearer</code> instead.</p>
 
                         <p>Generate API keys in Settings → API & Tokens.</p>
                     </section>
@@ -596,6 +606,7 @@
                                 <strong>Scenario 1:</strong> Only <code>githubUrl</code> → Clones to auto-generated temporary path<br>
                                 <strong>Scenario 2:</strong> Only <code>projectPath</code> → Uses existing project at specified path<br>
                                 <strong>Scenario 3:</strong> Both provided → Clones <code>githubUrl</code> to <code>projectPath</code><br><br>
+                                <strong>Project trust (Claude):</strong> Settings the project ships (hooks, MCP servers, <code>CLAUDE.md</code>) load only once the project is trusted in the UI. A project nobody trusted yet, a fresh clone included, runs with the user's own settings.<br><br>
                                 <strong>Validation:</strong> If <code>projectPath</code> exists and contains a git repository, the remote URL is compared with <code>githubUrl</code>. If URLs match, the existing repo is reused. If URLs differ, an error is returned.
                             </div>
 
@@ -866,17 +877,23 @@ data: {"type":"done"}</code></pre>
                 )
             );
 
-            const providerModels = results.map((result, i) => {
-                const { name } = PROVIDER_ORDER[i];
+            // Model ids come from the providers, so they are only ever set as text.
+            const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+            const lines = results.map((result, i) => {
+                const label = element('strong', `${PROVIDER_ORDER[i].name}:`);
                 if (result.status === 'rejected' || !result.value?.data?.models) {
-                    return `<strong>${name}:</strong> <em>unavailable</em>`;
+                    return [label, ' ', element('em', 'unavailable')];
                 }
                 const { OPTIONS, DEFAULT } = result.value.data.models;
-                const models = OPTIONS.map(m => `<code>${m.value}</code>`).join(', ');
-                return `<strong>${name}:</strong> ${models} (default: <code>${DEFAULT}</code>)`;
-            }).join('<br><br>');
+                const models = OPTIONS.flatMap((m, index) =>
+                    index === 0 ? [element('code', m.value)] : [', ', element('code', m.value)]);
+                return [label, ' ', ...models, ' (default: ', element('code', DEFAULT), ')'];
+            });
 
-            modelCell.innerHTML = `Model identifier for the AI provider:<br><br>${providerModels}`;
+            modelCell.replaceChildren(
+                'Model identifier for the AI provider:',
+                ...lines.flatMap(line => [document.createElement('br'), document.createElement('br'), ...line]),
+            );
         }
 
         document.addEventListener('DOMContentLoaded', populateModels);
@@ -900,14 +917,5 @@ data: {"type":"done"}</code></pre>
             }
         };
     </script>
-
-    <!-- Prism.js -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-json.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-yaml.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-http.min.js"></script>
 </body>
 </html>

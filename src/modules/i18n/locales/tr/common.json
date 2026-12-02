@@ -289,7 +289,6 @@
     "viewFullRelease": "Tam sürüm notlarını gör",
     "updateProgress": "Güncelleme İlerlemesi:",
     "manualUpgrade": "Manuel yükseltme:",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "Veya güncellemeyi otomatik çalıştırmak için \"Şimdi Güncelle\"ye tıkla.",
     "updateCompleted": "Güncelleme başarıyla tamamlandı!",
     "restartServer": "Değişikliklerin uygulanması için sunucuyu yeniden başlat.",
@@ -433,5 +432,35 @@
     "taskOfAgent": "Bu oturumun ajanlarından biri tarafından başlatıldı",
     "backgroundMonitor": "İzleyici"
   },
-  "cancel": "İptal"
+  "cancel": "İptal",
+  "projectTrust": {
+    "title": "Bu projenin kendi Claude ayarlarına güveniyor musunuz?",
+    "description": "Bu ayarlar bilgisayarınızda kendiliğinden komut çalıştırabilir, MCP sunucusu başlatabilir, araçlara onay verebilir ve isteklerin gittiği adresi değiştirebilir. Yalnızca kimin yazdığını biliyorsanız güvenin. Güvenmezseniz Claude burada yalnızca sizin ayarlarınızla çalışır. Kararınız bundan sonra başlayan Claude çalışmaları ve bu dosyalarda ileride yapılacak değişiklikler için geçerlidir.",
+    "state": {
+      "undecided": "Henüz karar verilmedi. Ayarlar kapalı.",
+      "trusted": "Güveniliyor. Claude ayarları yüklüyor.",
+      "restricted": "Güvenilmiyor. Ayarlar kapalı."
+    },
+    "contents": "Projede bulunanlar",
+    "empty": "Bu klasörde şu anda Claude ayarı yok.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Komut ayarı",
+      "mcp": "MCP sunucusu",
+      "env": "Ortam değişkeni",
+      "permission": "Sorulmadan izin verilen"
+    },
+    "files": "Claude'un yükleyeceği dosyalar",
+    "incomplete": "Klasörde burada listelenenden fazlası ya da okunamayan bir şey var.",
+    "errors": {
+      "load": "Projenin ayarları okunamadı. Kapalı kalıyorlar.",
+      "save": "Karar kaydedilemedi. Yeniden deneyin."
+    },
+    "continueWithout": "Onlarsız devam et",
+    "trust": "Bu projeye güven",
+    "stopTrusting": "Güvenmeyi bırak",
+    "notice": "Claude bu projenin kendi ayarları olmadan çalışıyor.",
+    "review": "İncele",
+    "menu": "Proje güveni"
+  }
 }

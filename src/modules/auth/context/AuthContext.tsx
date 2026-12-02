@@ -350,8 +350,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   );
 
   const logout = useCallback(() => {
-    // JWT logout is client-side: the server endpoint does not maintain a
-    // revocation list, so clearing the session is the complete operation.
+    // The server revokes the token so a copy of it stops working too. Signing
+    // out here does not wait for that, or depend on the server being reachable.
+    const storedToken = readStoredToken();
+    if (!IS_PLATFORM && storedToken) {
+      api.auth.logout(storedToken).catch((caughtError: unknown) => {
+        console.warn('[Auth] Sign-out could not be reported to the server:', caughtError);
+      });
+    }
     clearSession();
   }, [clearSession]);
 

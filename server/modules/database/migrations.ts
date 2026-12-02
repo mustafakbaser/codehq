@@ -1,5 +1,7 @@
 import type { Database } from 'better-sqlite3';
 
+import { migrateProjectSettingsTrust } from '@/modules/database/migrations/project-settings-trust.migration.js';
+import { migrateRevokedTokens } from '@/modules/database/migrations/revoked-tokens.migration.js';
 import { migrateSessionReads } from '@/modules/database/migrations/session-reads.migration.js';
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
@@ -564,7 +566,10 @@ export const runMigrations = (db: Database) => {
     // Create after legacy session-table repairs so the foreign key names the canonical app id.
     db.exec(SESSION_PINS_TABLE_SCHEMA_SQL);
     migrateSessionReads(db);
+    migrateRevokedTokens(db);
     ensureProjectsForSessionPaths(db);
+    // After the rows above exist: a project known only from its sessions was in use too.
+    migrateProjectSettingsTrust(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');

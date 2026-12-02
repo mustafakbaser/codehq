@@ -129,6 +129,11 @@ redacted (`:25-29`, added by `14ddbc7c`) and then splits:
 | Platform (`isPlatform`) | Calls `authenticateWebSocket(null)`, which returns the first user in the database, and **ignores tokens entirely** (`:32-42`) |
 | OSS | Takes the JWT from the `token` query parameter, falling back to `Authorization: Bearer` (`:45-48`), and verifies it plus the user row (`auth.middleware.ts:118-155`) |
 
+Both modes first refuse an upgrade whose `Origin` is neither the request's own host nor
+listed in `CLOUDCLI_ALLOWED_ORIGINS`. Platform mode also refuses one without an `Origin`,
+except on `/desktop-notifications`, whose client is not a browser. A socket opened with a
+token is closed with 4401 once that token is revoked by a sign-out or expires.
+
 On success the user is attached as `request.user` and the upgrade proceeds; on failure the
 function returns `false` and the client sees a failed handshake.
 
@@ -579,7 +584,8 @@ The parts worth knowing:
   socket's `close` after its replacement has already attached. Covered by *a stale socket
   close cannot detach the socket that replaced it*.
 - **Provider auth URLs are detected in the output stream** and forwarded as
-  `type: 'auth_url'`, deduplicated per connection (`:459-475`).
+  `type: 'auth_url'`, deduplicated per connection. The scan looks at a bounded stretch of
+  recent output, since it runs on the event loop all sessions share.
 - **The app theme reaches the Claude CLI at launch.** `init` may carry
   `colorScheme: 'light' | 'dark'`. The server then sets `COLORFGBG`, and in a light tab
   it starts `claude` with `--settings <file>` (a file under `~/.cloudcli` holding the

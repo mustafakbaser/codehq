@@ -118,6 +118,7 @@ await fs.rm(stageDir, { recursive: true, force: true });
 await fs.mkdir(stageDir, { recursive: true });
 
 await copyRequired('electron');
+await fs.rm(path.join(stageDir, 'electron', 'tests'), { recursive: true, force: true });
 await copyRequired('dist');
 await copyRequired('public');
 

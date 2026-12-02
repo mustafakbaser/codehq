@@ -1,3 +1,5 @@
+import type { IncomingHttpHeaders } from 'node:http';
+
 import type { VerifyClientCallbackSync } from 'ws';
 
 import type { AuthenticatedWebSocketRequest } from '@/shared/types.js';
@@ -10,7 +12,14 @@ type WebSocketAuthDependencies = {
     username?: string;
     [key: string]: unknown;
   } | null;
+  isOriginAllowed: (headers: IncomingHttpHeaders) => boolean;
 };
+
+/**
+ * The desktop app receives notifications through a socket of its own, which
+ * sends no Origin. It only listens there, so platform mode lets it in without.
+ */
+const ORIGIN_OPTIONAL_PLATFORM_PATH = '/desktop-notifications';
 
 /**
  * Authenticates websocket upgrade requests before the `connection` handler runs.
@@ -20,7 +29,17 @@ export function verifyWebSocketClient(
   dependencies: WebSocketAuthDependencies
 ): boolean {
   const request = info.req as AuthenticatedWebSocketRequest;
-  const upgradeUrl = new URL(request.url ?? '/', 'http://localhost');
+
+  // Runs before any credential is read, and an exception here would leave the
+  // upgrade listener and end the process.
+  let upgradeUrl: URL;
+  try {
+    upgradeUrl = new URL(request.url ?? '/', 'http://localhost');
+  } catch {
+    console.log('[WARN] WebSocket upgrade rejected: invalid request target');
+    return false;
+  }
+
   const loggedUrl = new URL(upgradeUrl);
   if (loggedUrl.searchParams.has('token')) {
     loggedUrl.searchParams.set('token', 'REDACTED');
@@ -28,8 +47,20 @@ export function verifyWebSocketClient(
 
   console.log('WebSocket connection attempt to:', `${loggedUrl.pathname}${loggedUrl.search}`);
 
+  if (!dependencies.isOriginAllowed(request.headers)) {
+    console.log('[WARN] WebSocket upgrade rejected: origin not allowed');
+    return false;
+  }
+
   // Platform mode: use the first DB user and skip token checks.
   if (dependencies.isPlatform) {
+    // No credential is read here, so the Origin is what ties the upgrade to the
+    // app's own page.
+    if (request.headers.origin === undefined && upgradeUrl.pathname !== ORIGIN_OPTIONAL_PLATFORM_PATH) {
+      console.log('[WARN] Platform mode: WebSocket upgrade without an Origin rejected');
+      return false;
+    }
+
     const user = dependencies.authenticateWebSocket(null);
     if (!user) {
       console.log('[WARN] Platform mode: No user found in database');

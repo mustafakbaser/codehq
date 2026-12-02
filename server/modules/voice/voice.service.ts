@@ -1,3 +1,5 @@
+import net from 'node:net';
+
 import type {
   VoiceAudioUpload,
   VoiceRequestOverrides,
@@ -36,6 +38,16 @@ function resolveVoiceConfig(
   };
 }
 
+// IPv4-mapped IPv6 addresses match the IPv4 rule on their own.
+const metadataAddresses = new net.BlockList();
+metadataAddresses.addSubnet('169.254.0.0', 16, 'ipv4');
+metadataAddresses.addSubnet('64:ff9b::169.254.0.0', 112, 'ipv6'); // through NAT64
+metadataAddresses.addSubnet('::169.254.0.0', 112, 'ipv6'); // IPv4-compatible
+metadataAddresses.addSubnet('2002:a9fe::', 32, 'ipv6'); // 6to4
+metadataAddresses.addSubnet('fe80::', 10, 'ipv6');
+metadataAddresses.addAddress('fd00:ec2::254', 'ipv6'); // AWS
+metadataAddresses.addAddress('fd20:ce::254', 'ipv6'); // GCP
+
 function validateBackendBaseUrl(baseUrl: string): boolean {
   try {
     const parsedUrl = new URL(baseUrl);
@@ -44,9 +56,11 @@ function validateBackendBaseUrl(baseUrl: string): boolean {
     }
 
     // Local and private backends are supported intentionally. Only link-local
-    // metadata addresses remain blocked as a defense in depth measure.
-    return parsedUrl.hostname !== '169.254.169.254'
-      && !parsedUrl.hostname.startsWith('169.254.');
+    // metadata addresses remain blocked as a defense in depth measure. The URL
+    // parser has already normalized the other spellings of an IPv4 address.
+    const hostname = parsedUrl.hostname.replace(/^\[|\]$/g, '');
+    const family = net.isIP(hostname);
+    return family === 0 || !metadataAddresses.check(hostname, family === 4 ? 'ipv4' : 'ipv6');
   } catch {
     return false;
   }
@@ -101,11 +115,68 @@ function validateConfiguredBackend(config: ResolvedVoiceConfig): VoiceServiceRes
   return null;
 }
 
+/** Audio, or the untyped bytes some backends answer with. Anything else would be relayed as a page. */
+function isAudioContentType(contentType: string): boolean {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  return mediaType.startsWith('audio/')
+    || mediaType === 'application/ogg'
+    || mediaType === 'application/octet-stream';
+}
+
 function createTranscriptionFormData(audio: VoiceAudioUpload, sttModel: string): FormData {
   const formData = new FormData();
   formData.append('file', new Blob([audio.bytes], { type: audio.mimeType }), audio.fileName);
   formData.append('model', sttModel);
   return formData;
+}
+
+/**
+ * Creates the request function the Voice composition root gives the service;
+ * exported for its tests. The request is aborted when the backend sends nothing
+ * for `timeoutMs`, before its headers or between two parts of its body. A long
+ * answer that keeps arriving is not cut off.
+ */
+export function createVoiceBackendFetch(
+  timeoutMs: number,
+  sendRequest: typeof fetch = fetch,
+): VoiceServiceDependencies['fetchBackend'] {
+  return async (url, options) => {
+    const abortController = new AbortController();
+    const abort = () => abortController.abort();
+    const headersTimer = setTimeout(abort, timeoutMs);
+    let response: Response;
+    try {
+      response = await sendRequest(url, {
+        redirect: 'manual',
+        ...options,
+        signal: abortController.signal,
+      });
+    } finally {
+      clearTimeout(headersTimer);
+    }
+    if (!response.body) return response;
+
+    const reader = response.body.getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        // Runs only while waiting for the backend, so a slow listener is not cut off.
+        const idleTimer = setTimeout(abort, timeoutMs);
+        try {
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        } catch (error) {
+          controller.error(error);
+        } finally {
+          clearTimeout(idleTimer);
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    });
+    return new Response(body, { status: response.status, headers: response.headers });
+  };
 }
 
 /**
@@ -179,8 +250,14 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
           return backendFailure(response.status, responseText);
         }
 
+        const contentType = response.headers.get('content-type') || 'audio/mpeg';
+        if (!isAudioContentType(contentType)) {
+          await response.body?.cancel();
+          return { ok: false, status: 502, error: 'The voice backend did not return audio.' };
+        }
+
         const value: VoiceSpeechPayload = {
-          contentType: response.headers.get('content-type') || 'audio/mpeg',
+          contentType,
           body: response.body,
         };
         return { ok: true, value };

@@ -47,6 +47,7 @@ export function createAgentModule(externalDependencies: AgentExternalDependencie
     projects: {
       createProjectPath: (projectPath, customName) =>
         projectsDb.createProjectPath(projectPath, customName),
+      resetSettingsTrust: (projectPath) => projectsDb.resetSettingsTrust(projectPath),
     },
     models: providerModelsService,
     sessions: {

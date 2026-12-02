@@ -1,7 +1,7 @@
+import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 
-import ignore from 'ignore';
-
+import { createGitignoreMatcher } from '@/modules/file-tree/gitignore-matcher.js';
 import type {
   FileTreeDirectoryEntry,
   FileTreeNode,
@@ -12,7 +12,9 @@ import type {
 import {
   AppError,
   FORBIDDEN_WORKSPACE_PATHS,
+  isPathInside,
   normalizeProjectPath,
+  resolveContainedPath,
   resolvePathUnderRoots,
 } from '@/shared/utils.js';
 
@@ -43,16 +45,38 @@ const COMMON_WORKSPACE_DIRECTORY_NAMES = [
 // server heap before the browser has a chance to switch to a narrower project.
 const MAXIMUM_FILE_TREE_ENTRIES = 10_000;
 
-type FileTreeEntryFilter = (entryPath: string, isDirectory: boolean) => boolean;
+// Real ignore files are a few KiB; a larger one is not worth evaluating.
+const MAXIMUM_GITIGNORE_LENGTH = 512 * 1024;
 
-function includeEntryByHardExclusions(entryPath: string, isDirectory: boolean): boolean {
-  return !isDirectory || !HARD_EXCLUDED_DIRECTORY_NAMES.has(path.basename(entryPath));
+// Each listing that applies a .gitignore runs its own matcher thread.
+const MAXIMUM_CONCURRENT_GITIGNORE_MATCHERS = 4;
+
+const GITIGNORE_MATCH_BATCH_SIZE = 256;
+
+/**
+ * Decides which entries of one directory are shown. `batchSize` is how many
+ * entries are collected before they are decided together.
+ */
+type FileTreeEntryFilter = {
+  batchSize: number;
+  select(
+    directoryPath: string,
+    entries: FileTreeDirectoryEntry[],
+  ): boolean[] | Promise<boolean[]>;
+};
+
+function includeEntryByHardExclusions(entry: FileTreeDirectoryEntry): boolean {
+  return !entry.isDirectory() || !HARD_EXCLUDED_DIRECTORY_NAMES.has(entry.name);
 }
 
-function includeEntryByFallbackDirectoryNames(entryPath: string, isDirectory: boolean): boolean {
-  return includeEntryByHardExclusions(entryPath, isDirectory)
-    && (!isDirectory || !IGNORED_DIRECTORY_NAMES.has(path.basename(entryPath)));
+function includeEntryByFallbackDirectoryNames(entry: FileTreeDirectoryEntry): boolean {
+  return !entry.isDirectory() || !IGNORED_DIRECTORY_NAMES.has(entry.name);
 }
+
+const fallbackEntryFilter: FileTreeEntryFilter = {
+  batchSize: 1,
+  select: (_directoryPath, entries) => entries.map(includeEntryByFallbackDirectoryNames),
+};
 
 function createFileTreeError(message: string, statusCode: number, code: string): AppError {
   return new AppError(message, { statusCode, code });
@@ -93,17 +117,49 @@ function validateFilename(name: string): void {
   }
 }
 
-function resolvePathInsideProject(projectRoot: string, targetPath: string): string {
-  const resolvedPath = path.isAbsolute(targetPath)
-    ? path.resolve(targetPath)
-    : path.resolve(projectRoot, targetPath);
-  const normalizedProjectRoot = path.resolve(projectRoot) + path.sep;
+/**
+ * A project path in the two forms an operation needs: `realPath` is what the
+ * filesystem is asked to touch, `requestedPath` is the spelling under the
+ * registered project root that the client's tree uses.
+ */
+type ProjectPath = {
+  requestedPath: string;
+  realPath: string;
+};
 
-  if (!resolvedPath.startsWith(normalizedProjectRoot)) {
-    throw createFileTreeError('Path must be under project root', 403, 'PATH_OUTSIDE_PROJECT');
+function outsideProjectError(): AppError {
+  return createFileTreeError('Path must be under project root', 403, 'PATH_OUTSIDE_PROJECT');
+}
+
+/**
+ * Proves that a path stays inside the project after its links are resolved.
+ * `leaf` is `'entry'` for rename and delete, which act on a link itself.
+ */
+async function resolvePathInsideProject(
+  projectRoot: string,
+  targetPath: string,
+  options: { leaf?: 'follow' | 'entry'; allowRoot?: boolean } = {},
+): Promise<ProjectPath> {
+  const requestedPath = path.resolve(projectRoot, targetPath);
+  try {
+    const realPath = await resolveContainedPath(projectRoot, requestedPath, { leaf: options.leaf });
+    if (!options.allowRoot && realPath === await resolveContainedPath(projectRoot, projectRoot)) {
+      throw outsideProjectError();
+    }
+    return { requestedPath, realPath };
+  } catch (error) {
+    const errorCode = readErrorCode(error);
+    if (errorCode === 'PATH_OUTSIDE_ROOT') {
+      throw outsideProjectError();
+    }
+    if (errorCode === 'ENOENT' || errorCode === 'ENOTDIR') {
+      throw createFileTreeError('File or directory not found', 404, 'FILE_TREE_ENTRY_NOT_FOUND');
+    }
+    if (errorCode === 'EACCES' || errorCode === 'EPERM') {
+      throw createFileTreeError('Permission denied', 403, errorCode);
+    }
+    throw error;
   }
-
-  return resolvedPath;
 }
 
 function expandWorkspacePath(workspaceRoot: string, inputPath: string): string {
@@ -159,16 +215,20 @@ function mapFileSystemError(
 
 function createGitignoreEntryFilter(
   projectRoot: string,
-  gitignoreContent: string,
+  matcher: ReturnType<typeof createGitignoreMatcher>,
 ): FileTreeEntryFilter {
-  const gitignore = ignore().add(gitignoreContent);
-
-  return (entryPath, isDirectory) => {
-    if (!includeEntryByHardExclusions(entryPath, isDirectory)) return false;
-
-    const relativePath = path.relative(projectRoot, entryPath).split(path.sep).join('/');
-    const matchPath = isDirectory ? `${relativePath}/` : relativePath;
-    return !gitignore.ignores(matchPath);
+  return {
+    batchSize: GITIGNORE_MATCH_BATCH_SIZE,
+    async select(directoryPath, entries) {
+      const relativeDirectory = path.relative(projectRoot, directoryPath).split(path.sep).join('/');
+      const ignored = await matcher.ignores(entries.map((entry) => {
+        const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
+        return entry.isDirectory() ? `${relativePath}/` : relativePath;
+      }));
+      return ignored
+        ? entries.map((entry, index) => includeEntryByHardExclusions(entry) && !ignored[index])
+        : entries.map(includeEntryByFallbackDirectoryNames);
+    },
   };
 }
 
@@ -184,6 +244,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     ? Math.floor(dependencies.fileSystemConcurrency)
     : 1;
   const { acquire, release } = createConcurrencyLimiter(concurrencyLimit);
+  const gitignoreMatcherSlots = createConcurrencyLimiter(MAXIMUM_CONCURRENT_GITIGNORE_MATCHERS);
 
   async function resolveProjectRoot(projectId: string): Promise<string> {
     const projectRoot = await dependencies.projects.getProjectPathById(projectId);
@@ -196,25 +257,21 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
   /**
    * Streams one directory and keeps only the entries the tree will show.
    *
-   * Entries are filtered and charged against the shared budget one at a time,
-   * so a pathologically large directory stops the walk at the cap instead of
-   * being read into memory in full first.
+   * Entries are filtered in the filter's batches and charged against the shared
+   * budget one at a time, so a pathologically large directory stops the walk at
+   * the cap instead of being read into memory in full first.
    */
   async function collectVisibleEntries(
     directoryPath: string,
-    includeEntry: FileTreeEntryFilter,
+    entryFilter: FileTreeEntryFilter,
     remainingEntries: { value: number },
   ): Promise<FileTreeDirectoryEntry[]> {
     const visibleEntries: FileTreeDirectoryEntry[] = [];
+    let batch: FileTreeDirectoryEntry[] = [];
 
-    await acquire();
-    try {
-      for await (const entry of fileSystem.openDirectory(directoryPath)) {
-        const isDirectory = entry.isDirectory();
-        if (!includeEntry(path.join(directoryPath, entry.name), isDirectory)) {
-          continue;
-        }
-
+    const collectBatch = async () => {
+      const included = await entryFilter.select(directoryPath, batch);
+      for (const entry of batch.filter((_entry, index) => included[index])) {
         // Charged after visibility filtering so ignored entries never consume
         // the budget. Every recursive branch shares one counter, so the cap
         // applies to the whole tree rather than per directory.
@@ -227,6 +284,20 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
         }
         remainingEntries.value -= 1;
         visibleEntries.push(entry);
+      }
+      batch = [];
+    };
+
+    await acquire();
+    try {
+      for await (const entry of fileSystem.openDirectory(directoryPath)) {
+        batch.push(entry);
+        if (batch.length >= entryFilter.batchSize) {
+          await collectBatch();
+        }
+      }
+      if (batch.length > 0) {
+        await collectBatch();
       }
     } catch (error) {
       // The entry cap is a caller-visible outcome, not an unreadable directory.
@@ -249,10 +320,10 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     directoryPath: string,
     maximumDepth: number,
     currentDepth = 0,
-    includeEntry: FileTreeEntryFilter = includeEntryByFallbackDirectoryNames,
+    entryFilter: FileTreeEntryFilter = fallbackEntryFilter,
     remainingEntries = { value: MAXIMUM_FILE_TREE_ENTRIES },
   ): Promise<FileTreeNode[]> {
-    const visibleEntries = await collectVisibleEntries(directoryPath, includeEntry, remainingEntries);
+    const visibleEntries = await collectVisibleEntries(directoryPath, entryFilter, remainingEntries);
 
     const items = await Promise.all(visibleEntries.map(async (entry): Promise<FileTreeNode> => {
       const itemPath = path.join(directoryPath, entry.name);
@@ -301,7 +372,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
           itemPath,
           maximumDepth,
           currentDepth + 1,
-          includeEntry,
+          entryFilter,
           remainingEntries,
         );
       }
@@ -351,24 +422,28 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
    *
    * The agent may also point at a file in another folder of the workspace, the
    * same tree `browseWorkspace` lists, so anything under the workspace root is
-   * readable too. Symlinks are resolved before that comparison. The writing
-   * endpoints keep using `resolvePathInsideProject` alone, so nothing outside
-   * the project can be changed.
+   * readable too. Symlinks are resolved before that comparison. A relative path
+   * names something in the project, so it must be written without leaving it.
+   * The writing endpoints keep using `resolvePathInsideProject` alone, so
+   * nothing outside the project can be changed.
    */
   async function resolveReadablePath(projectRoot: string, targetPath: string): Promise<string> {
-    if (path.isAbsolute(targetPath)) {
-      const readOnlyPath = await dependencies.workspace.resolveReadOnlyRootPath(targetPath);
-      if (readOnlyPath) {
-        return readOnlyPath;
-      }
-
-      const workspacePath = await resolvePathUnderRoots(targetPath, [dependencies.workspace.rootPath]);
-      if (workspacePath) {
-        return workspacePath;
-      }
+    const absolutePath = path.resolve(projectRoot, targetPath);
+    if (!path.isAbsolute(targetPath) && !isPathInside(path.resolve(projectRoot), absolutePath)) {
+      throw outsideProjectError();
     }
 
-    return resolvePathInsideProject(projectRoot, targetPath);
+    const readOnlyPath = await dependencies.workspace.resolveReadOnlyRootPath(absolutePath);
+    if (readOnlyPath) {
+      return readOnlyPath;
+    }
+
+    const workspacePath = await resolvePathUnderRoots(absolutePath, [dependencies.workspace.rootPath]);
+    if (workspacePath) {
+      return workspacePath;
+    }
+
+    return (await resolvePathInsideProject(projectRoot, absolutePath)).realPath;
   }
 
   async function cleanupTemporaryFiles(files: FileTreeUploadedFile[]): Promise<void> {
@@ -469,10 +544,14 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
         const content = await fileSystem.readTextFile(resolvedPath);
         return { content, path: resolvedPath };
       } catch (error) {
+        if (readErrorCode(error) === 'NOT_REGULAR_FILE' && (await fileSystem.stat(resolvedPath)).isDirectory()) {
+          throw createFileTreeError('Path is a directory, not a file', 400, 'EISDIR');
+        }
         mapFileSystemError(error, {
           ENOENT: { message: 'File not found', statusCode: 404 },
           EACCES: { message: 'Permission denied', statusCode: 403 },
           EISDIR: { message: 'Path is a directory, not a file', statusCode: 400 },
+          ENXIO: { message: 'Not a regular file', statusCode: 422 },
         });
       }
     },
@@ -480,31 +559,44 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     async openFile(projectId, filePath) {
       const projectRoot = await resolveProjectRoot(projectId);
       const resolvedPath = await resolveReadablePath(projectRoot, filePath);
+      let stats;
       try {
         await fileSystem.access(resolvedPath);
+        stats = await fileSystem.stat(resolvedPath);
       } catch {
         throw createFileTreeError('File not found', 404, 'FILE_NOT_FOUND');
       }
+      if (stats.isDirectory()) {
+        throw createFileTreeError('Path is a directory, not a file', 400, 'EISDIR');
+      }
+      if ((stats.mode & fsConstants.S_IFMT) !== fsConstants.S_IFREG) {
+        throw createFileTreeError('Not a regular file', 422, 'NOT_REGULAR_FILE');
+      }
 
       return {
-        contentType: dependencies.resolveMimeType(resolvedPath),
+        // The name the client asked for decides the type. A link's target would
+        // let `song.mp3` arrive as an HTML document.
+        contentType: dependencies.resolveMimeType(filePath),
         stream: fileSystem.createReadStream(resolvedPath),
       };
     },
 
     async saveTextFile(projectId, filePath, content) {
       const projectRoot = await resolveProjectRoot(projectId);
-      const resolvedPath = resolvePathInsideProject(projectRoot, filePath);
+      const { requestedPath, realPath } = await resolvePathInsideProject(projectRoot, filePath);
       try {
-        await fileSystem.writeTextFile(resolvedPath, content);
+        await fileSystem.writeTextFile(realPath, content);
       } catch (error) {
         mapFileSystemError(error, {
           ENOENT: { message: 'File or directory not found', statusCode: 404 },
           EACCES: { message: 'Permission denied', statusCode: 403 },
+          EISDIR: { message: 'Path is a directory, not a file', statusCode: 400 },
+          ENXIO: { message: 'Not a regular file', statusCode: 422 },
+          ELOOP: { message: 'Path must be under project root', statusCode: 403 },
         });
       }
 
-      return { success: true, path: resolvedPath, message: 'File saved successfully' };
+      return { success: true, path: requestedPath, message: 'File saved successfully' };
     },
 
     async listProjectFiles(projectId, options) {
@@ -515,19 +607,34 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
         throw createFileTreeError(`Project path not found: ${projectRoot}`, 404, 'PROJECT_PATH_NOT_FOUND');
       }
 
-      let includeEntry: FileTreeEntryFilter | undefined;
+      let gitignoreContent: string | null = null;
       if (options?.respectGitignore) {
         try {
-          const gitignoreContent = await fileSystem.readTextFile(path.join(projectRoot, '.gitignore'));
-          includeEntry = createGitignoreEntryFilter(projectRoot, gitignoreContent);
+          gitignoreContent = await fileSystem.readTextFile(path.join(projectRoot, '.gitignore'));
         } catch (error) {
           if (readErrorCode(error) !== 'ENOENT') {
             dependencies.logger.error(`Error reading .gitignore in "${projectRoot}"`, error);
           }
         }
       }
+      if (gitignoreContent !== null && gitignoreContent.length > MAXIMUM_GITIGNORE_LENGTH) {
+        dependencies.logger.error(`Ignoring oversized .gitignore in "${projectRoot}"`);
+        gitignoreContent = null;
+      }
+      if (gitignoreContent === null) {
+        return buildFileTree(projectRoot, 10);
+      }
 
-      return buildFileTree(projectRoot, 10, 0, includeEntry);
+      await gitignoreMatcherSlots.acquire();
+      const matcher = createGitignoreMatcher(gitignoreContent, (reason) => {
+        dependencies.logger.error(`Cannot apply .gitignore in "${projectRoot}": ${reason}`);
+      });
+      try {
+        return await buildFileTree(projectRoot, 10, 0, createGitignoreEntryFilter(projectRoot, matcher));
+      } finally {
+        matcher.close();
+        gitignoreMatcherSlots.release();
+      }
     },
 
     async createEntry(input) {
@@ -536,10 +643,10 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
       const targetPath = input.parentPath
         ? path.join(input.parentPath, input.name)
         : input.name;
-      const resolvedPath = resolvePathInsideProject(projectRoot, targetPath);
+      const { requestedPath, realPath } = await resolvePathInsideProject(projectRoot, targetPath);
 
       try {
-        await fileSystem.access(resolvedPath);
+        await fileSystem.access(realPath);
         throw createFileTreeError(
           `${input.type === 'file' ? 'File' : 'Directory'} already exists`,
           409,
@@ -551,15 +658,15 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
       try {
         if (input.type === 'directory') {
-          await fileSystem.makeDirectory(resolvedPath, false);
+          await fileSystem.makeDirectory(realPath, false);
         } else {
-          const parentDirectory = path.dirname(resolvedPath);
+          const parentDirectory = path.dirname(realPath);
           try {
             await fileSystem.access(parentDirectory);
           } catch {
             await fileSystem.makeDirectory(parentDirectory, true);
           }
-          await fileSystem.writeTextFile(resolvedPath, '');
+          await fileSystem.writeTextFile(realPath, '');
         }
       } catch (error) {
         mapFileSystemError(error, {
@@ -570,7 +677,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
       return {
         success: true,
-        path: resolvedPath,
+        path: requestedPath,
         name: input.name,
         type: input.type,
         message: `${input.type === 'file' ? 'File' : 'Directory'} created successfully`,
@@ -580,18 +687,19 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     async renameEntry(input) {
       validateFilename(input.newName);
       const projectRoot = await resolveProjectRoot(input.projectId);
-      const resolvedOldPath = resolvePathInsideProject(projectRoot, input.oldPath);
+      const oldEntry = await resolvePathInsideProject(projectRoot, input.oldPath, { leaf: 'entry' });
 
       try {
-        await fileSystem.access(resolvedOldPath);
+        await fileSystem.lstat(oldEntry.realPath);
       } catch {
         throw createFileTreeError('File or directory not found', 404, 'FILE_TREE_ENTRY_NOT_FOUND');
       }
 
-      const resolvedNewPath = path.join(path.dirname(resolvedOldPath), input.newName);
-      resolvePathInsideProject(projectRoot, resolvedNewPath);
+      // A validated name has no separators, so the new entry is in the same
+      // resolved directory. `lstat` also sees a dangling link at that name.
+      const realNewPath = path.join(path.dirname(oldEntry.realPath), input.newName);
       try {
-        await fileSystem.access(resolvedNewPath);
+        await fileSystem.lstat(realNewPath);
         throw createFileTreeError(
           'A file or directory with this name already exists',
           409,
@@ -602,7 +710,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
       }
 
       try {
-        await fileSystem.rename(resolvedOldPath, resolvedNewPath);
+        await fileSystem.rename(oldEntry.realPath, realNewPath);
       } catch (error) {
         mapFileSystemError(error, {
           EACCES: { message: 'Permission denied', statusCode: 403 },
@@ -613,8 +721,8 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
       return {
         success: true,
-        oldPath: resolvedOldPath,
-        newPath: resolvedNewPath,
+        oldPath: oldEntry.requestedPath,
+        newPath: path.join(path.dirname(oldEntry.requestedPath), input.newName),
         newName: input.newName,
         message: 'Renamed successfully',
       };
@@ -622,23 +730,24 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
     async deleteEntry(input) {
       const projectRoot = await resolveProjectRoot(input.projectId);
-      const resolvedPath = resolvePathInsideProject(projectRoot, input.targetPath);
+      const { requestedPath, realPath } = await resolvePathInsideProject(
+        projectRoot,
+        input.targetPath,
+        { leaf: 'entry' },
+      );
       let stats;
       try {
-        stats = await fileSystem.stat(resolvedPath);
+        // A link is removed itself, whatever it points at.
+        stats = await fileSystem.lstat(realPath);
       } catch {
         throw createFileTreeError('File or directory not found', 404, 'FILE_TREE_ENTRY_NOT_FOUND');
       }
 
-      if (resolvedPath === path.resolve(projectRoot)) {
-        throw createFileTreeError('Cannot delete project root directory', 403, 'PROJECT_ROOT_DELETE_FORBIDDEN');
-      }
-
       try {
         if (stats.isDirectory()) {
-          await fileSystem.removeDirectory(resolvedPath);
+          await fileSystem.removeDirectory(realPath);
         } else {
-          await fileSystem.unlink(resolvedPath);
+          await fileSystem.unlink(realPath);
         }
       } catch (error) {
         mapFileSystemError(error, {
@@ -651,7 +760,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
       const entryType = stats.isDirectory() ? 'directory' as const : 'file' as const;
       return {
         success: true,
-        path: resolvedPath,
+        path: requestedPath,
         type: entryType,
         message: 'Deleted successfully',
       };
@@ -664,49 +773,58 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
       try {
         const projectRoot = await resolveProjectRoot(input.projectId);
-        const resolvedTargetDirectory = !input.targetPath
-          || input.targetPath === '.'
-          || input.targetPath === './'
-          ? path.resolve(projectRoot)
-          : resolvePathInsideProject(projectRoot, input.targetPath);
+        const targetDirectory = await resolvePathInsideProject(
+          projectRoot,
+          input.targetPath || '.',
+          { allowRoot: true },
+        );
 
         try {
-          await fileSystem.access(resolvedTargetDirectory);
+          await fileSystem.access(targetDirectory.realPath);
         } catch {
-          await fileSystem.makeDirectory(resolvedTargetDirectory, true);
+          await fileSystem.makeDirectory(targetDirectory.realPath, true);
         }
 
         const uploadedFiles: Array<{ name: string; path: string; size: number; mimeType: string }> = [];
+        let refusedFileCount = 0;
         for (let fileIndex = 0; fileIndex < input.files.length; fileIndex += 1) {
           const file = input.files[fileIndex];
           const fileName = input.relativePaths[fileIndex] || file.originalName;
-          const destinationPath = path.join(resolvedTargetDirectory, fileName);
 
+          let destination: ProjectPath;
           try {
-            resolvePathInsideProject(projectRoot, destinationPath);
+            destination = await resolvePathInsideProject(
+              projectRoot,
+              path.join(targetDirectory.requestedPath, fileName),
+            );
           } catch (error) {
             if (error instanceof AppError && error.statusCode === 403) {
+              refusedFileCount += 1;
               await cleanupTemporaryFiles([file]);
               continue;
             }
             throw error;
           }
 
-          const parentDirectory = path.dirname(destinationPath);
+          const parentDirectory = path.dirname(destination.realPath);
           try {
             await fileSystem.access(parentDirectory);
           } catch {
             await fileSystem.makeDirectory(parentDirectory, true);
           }
 
-          await fileSystem.copyFile(file.temporaryPath, destinationPath);
+          await fileSystem.copyFile(file.temporaryPath, destination.realPath);
           await fileSystem.unlink(file.temporaryPath);
           uploadedFiles.push({
             name: fileName,
-            path: destinationPath,
+            path: destination.requestedPath,
             size: file.size,
             mimeType: file.mimeType,
           });
+        }
+
+        if (refusedFileCount === input.files.length) {
+          throw outsideProjectError();
         }
 
         return {
@@ -714,7 +832,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
           files: uploadedFiles,
           uploadedCount: uploadedFiles.length,
           requestedFileCount: input.requestedFileCount,
-          targetPath: resolvedTargetDirectory,
+          targetPath: targetDirectory.requestedPath,
           message: `Uploaded ${uploadedFiles.length} ${uploadedFiles.length === 1 ? 'file' : 'files'} successfully`,
         };
       } catch (error) {

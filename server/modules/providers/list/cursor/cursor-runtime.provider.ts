@@ -1,4 +1,8 @@
-import crossSpawn from 'cross-spawn';
+import type { ChildProcess } from 'node:child_process';
+
+// cross-spawn resolves .cmd shims/PATHEXT on Windows and delegates to
+// child_process.spawn everywhere else.
+import spawn from 'cross-spawn';
 
 import {
   appendFilesInputTag,
@@ -6,13 +10,27 @@ import {
   normalizeAttachmentDescriptors
 } from '@/shared/image-attachments.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
-import { createCompleteMessage, createNormalizedMessage, flattenPromptForWindowsShell, stripAnsiSequences } from '@/shared/utils.js';
+import type { IProviderRuntime } from '@/shared/interfaces.js';
+import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/types.js';
+import {
+  createCompleteMessage,
+  createNormalizedMessage,
+  flattenPromptForWindowsShell,
+  readObjectRecord,
+  readStringArray,
+  stripAnsiSequences,
+} from '@/shared/utils.js';
 
-// cross-spawn resolves .cmd shims/PATHEXT on Windows and delegates to
-// child_process.spawn everywhere else.
-const spawnFunction = crossSpawn;
+/** A run's CLI process; `aborted` marks one the user stopped. */
+type CursorProcess = ChildProcess & { aborted?: boolean };
 
-let activeCursorProcesses = new Map(); // Track active processes by session ID
+const activeCursorProcesses = new Map<string, CursorProcess>(); // Track active processes by session ID
+
+const UNTRUSTED_WORKSPACE_MESSAGE = 'Cursor does not trust this folder yet, so the run was not started. '
+  + 'Open the Shell tab, run `cursor-agent` once in this folder and accept its trust prompt, then send the message again.';
+
+const BLOCKED_COMMANDS_MESSAGE = 'Skip permissions was not applied to this run: the Cursor CLI cannot enforce your '
+  + 'blocked shell commands while it is on. Clear the blocked commands in the Cursor permission settings to use it.';
 
 const WORKSPACE_TRUST_PATTERNS = [
   /workspace trust required/i,
@@ -21,15 +39,36 @@ const WORKSPACE_TRUST_PATTERNS = [
   /pass --trust,\s*--yolo,\s*or -f/i
 ];
 
-function isWorkspaceTrustPrompt(text = '') {
-  if (!text || typeof text !== 'string') {
-    return false;
-  }
-
+function isWorkspaceTrustPrompt(text: string): boolean {
   return WORKSPACE_TRUST_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-async function spawnCursor(command, options = {}, ws, context) {
+/**
+ * What a run's options allow the CLI to do without asking.
+ *
+ * The CLI has no per-run block list, and `-f` runs every command, so the two
+ * cannot be combined. Plan promises that no commands run; the CLI is given no
+ * flag that would let it run any. Trusting a folder is the operator's decision:
+ * only a run they started with permissions skipped or bypassed may answer it.
+ */
+function resolveCursorPermissions(options: AnyRecord) {
+  const settings = readObjectRecord(options.toolsSettings) ?? {};
+  const isReadOnly = options.permissionMode === 'plan' || options.textOnly === true;
+  const wantsSkip = !isReadOnly && Boolean(options.skipPermissions || settings.skipPermissions);
+  const hasBlockedCommands = (readStringArray(settings.disallowedCommands) ?? []).some((entry) => entry.trim());
+  return {
+    skipPermissions: wantsSkip && !hasBlockedCommands,
+    skipPermissionsRefused: wantsSkip && hasBlockedCommands,
+    mayTrustWorkspace: wantsSkip || (!isReadOnly && options.permissionMode === 'bypassPermissions'),
+  };
+}
+
+async function spawnCursor(
+  command: string,
+  options: AnyRecord,
+  ws: ProviderRuntimeWriter,
+  context: ProviderRuntimeContext,
+): Promise<void> {
   // Callers pass the stable app session id; the CLI resumes with the
   // provider-native id recorded on the session row. Both lookups run before the
   // promise is created: inside an async executor a rejected `resolveResumeModel`
@@ -37,34 +76,27 @@ async function spawnCursor(command, options = {}, ws, context) {
   const providerSessionId = context.resolveProviderSessionId(options.sessionId);
   const resolvedModel = await context.resolveResumeModel(options.sessionId, options.model);
 
+  const permissions = resolveCursorPermissions(options);
+
   return new Promise((resolve, reject) => {
     const {
       sessionId,
       projectPath,
       cwd,
-      toolsSettings,
-      skipPermissions,
       sessionSummary,
       images,
       files
     } = options;
     let capturedSessionId = providerSessionId; // Track the provider-native session id throughout the process
     let sessionCreatedSent = false; // Track if we've already sent session-created event
-    let hasRetriedWithTrust = false;
     let settled = false;
     // The unified lifecycle contract requires exactly one terminal `complete`
     // per run. Cursor surfaces completion twice (the `result` JSON line and
     // the process close), so the first emission wins.
     let completeSent = false;
 
-    // Use tools settings passed from frontend, or defaults
-    const settings = toolsSettings || {
-      allowedShellCommands: [],
-      skipPermissions: false
-    };
-
     // Build Cursor CLI command
-    const baseArgs = [];
+    const baseArgs: string[] = [];
 
     // Build flags allowing both resume and prompt together (reply in existing session)
     // Treat a known provider-native id as intention to resume
@@ -98,8 +130,11 @@ async function spawnCursor(command, options = {}, ws, context) {
     }
 
     // Add skip permissions flag if enabled
-    if (skipPermissions || settings.skipPermissions) {
+    if (permissions.skipPermissions) {
       baseArgs.push('-f');
+    }
+    if (permissions.skipPermissionsRefused) {
+      ws.send(createNormalizedMessage({ kind: 'error', content: BLOCKED_COMMANDS_MESSAGE, sessionId: capturedSessionId || sessionId || null, provider: 'cursor' }));
     }
 
     // Use cwd (actual project directory) instead of projectPath
@@ -109,7 +144,7 @@ async function spawnCursor(command, options = {}, ws, context) {
     // id when the caller supplied one, so abort-by-app-id always works.
     const processKey = sessionId || Date.now().toString();
 
-    const settleOnce = (callback) => {
+    const settleOnce = (callback: () => void) => {
       if (settled) {
         return;
       }
@@ -117,13 +152,17 @@ async function spawnCursor(command, options = {}, ws, context) {
       callback();
     };
 
-    const runCursorProcess = (args, runReason = 'initial') => {
+    const runCursorProcess = (args: string[], runReason: 'initial' | 'trust-retry') => {
       const isTrustRetry = runReason === 'trust-retry';
       let runSawWorkspaceTrustPrompt = false;
       let stdoutLineBuffer = '';
       let terminalNotificationSent = false;
 
-      const notifyTerminalState = ({ code = null, error = null, aborted = false } = {}) => {
+      const notifyTerminalState = ({ code = null, error = null, aborted = false }: {
+        code?: number | null;
+        error?: Error | string | null;
+        aborted?: boolean;
+      }) => {
         if (terminalNotificationSent) {
           return;
         }
@@ -169,7 +208,7 @@ async function spawnCursor(command, options = {}, ws, context) {
         console.log('Retrying Cursor CLI with --trust after workspace trust prompt');
       }
 
-      const cursorProcess = spawnFunction('cursor-agent', args, {
+      const cursorProcess: CursorProcess = spawn('cursor-agent', args, {
         cwd: workingDir,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env } // Inherit all environment variables
@@ -177,11 +216,10 @@ async function spawnCursor(command, options = {}, ws, context) {
 
       activeCursorProcesses.set(processKey, cursorProcess);
 
-      const shouldSuppressForTrustRetry = (text) => {
-        if (hasRetriedWithTrust || args.includes('--trust')) {
-          return false;
-        }
-        if (!isWorkspaceTrustPrompt(text)) {
+      // The CLI's own refusal names flags a chat user cannot pass; the close
+      // handler retries or explains instead.
+      const isSuppressedTrustPrompt = (text: string) => {
+        if (args.includes('--trust') || !isWorkspaceTrustPrompt(text)) {
           return false;
         }
 
@@ -189,7 +227,7 @@ async function spawnCursor(command, options = {}, ws, context) {
         return true;
       };
 
-      const processCursorOutputLine = (line) => {
+      const processCursorOutputLine = (line: string) => {
         if (!line || !line.trim()) {
           return;
         }
@@ -203,18 +241,19 @@ async function spawnCursor(command, options = {}, ws, context) {
               if (response.subtype === 'init') {
                 // Capture session ID
                 if (response.session_id && !capturedSessionId) {
-                  capturedSessionId = response.session_id;
+                  const nativeSessionId = String(response.session_id);
+                  capturedSessionId = nativeSessionId;
 
                   // Legacy/direct callers without an app session id re-key the
                   // process under the provider-native id once it is known.
-                  if (!sessionId && processKey !== capturedSessionId) {
+                  if (!sessionId && processKey !== nativeSessionId) {
                     activeCursorProcesses.delete(processKey);
-                    activeCursorProcesses.set(capturedSessionId, cursorProcess);
+                    activeCursorProcesses.set(nativeSessionId, cursorProcess);
                   }
 
                   // Set session ID on writer (for API endpoint compatibility)
                   if (ws.setSessionId && typeof ws.setSessionId === 'function') {
-                    ws.setSessionId(capturedSessionId);
+                    ws.setSessionId(nativeSessionId);
                   }
 
                   // Send session-created event only once for sessions with nothing to resume
@@ -256,8 +295,8 @@ async function spawnCursor(command, options = {}, ws, context) {
             default:
               // Unknown message types — ignore.
           }
-        } catch (parseError) {
-          if (shouldSuppressForTrustRetry(line)) {
+        } catch {
+          if (isSuppressedTrustPrompt(line)) {
             return;
           }
 
@@ -268,7 +307,7 @@ async function spawnCursor(command, options = {}, ws, context) {
       };
 
       // Handle stdout (streaming JSON responses)
-      cursorProcess.stdout.on('data', (data) => {
+      cursorProcess.stdout?.on('data', (data) => {
         const rawOutput = data.toString();
 
         // Stream chunks can split JSON objects across packets; keep trailing partial line.
@@ -282,11 +321,11 @@ async function spawnCursor(command, options = {}, ws, context) {
       });
 
       // Handle stderr
-      cursorProcess.stderr.on('data', (data) => {
+      cursorProcess.stderr?.on('data', (data) => {
         const stderrText = data.toString();
         console.error('Cursor CLI stderr:', stderrText);
 
-        if (shouldSuppressForTrustRetry(stderrText)) {
+        if (isSuppressedTrustPrompt(stderrText)) {
           return;
         }
 
@@ -301,7 +340,7 @@ async function spawnCursor(command, options = {}, ws, context) {
       });
 
       // Handle process completion
-      cursorProcess.on('close', async (code) => {
+      cursorProcess.on('close', (code) => {
         // The process map is keyed by the app session id when one was given,
         // otherwise by the captured provider id (or the timestamp fallback).
         const finalSessionId = sessionId || capturedSessionId || processKey;
@@ -313,15 +352,12 @@ async function spawnCursor(command, options = {}, ws, context) {
           stdoutLineBuffer = '';
         }
 
-        if (
-          runSawWorkspaceTrustPrompt &&
-          code !== 0 &&
-          !hasRetriedWithTrust &&
-          !args.includes('--trust')
-        ) {
-          hasRetriedWithTrust = true;
-          runCursorProcess([...args, '--trust'], 'trust-retry');
-          return;
+        if (runSawWorkspaceTrustPrompt && code !== 0 && !cursorProcess.aborted) {
+          if (permissions.mayTrustWorkspace) {
+            runCursorProcess([...args, '--trust'], 'trust-retry');
+            return;
+          }
+          ws.send(createNormalizedMessage({ kind: 'error', content: UNTRUSTED_WORKSPACE_MESSAGE, sessionId: capturedSessionId || sessionId || null, provider: 'cursor' }));
         }
 
         // Terminal complete — unless the `result` line already sent it, or the
@@ -365,14 +401,14 @@ async function spawnCursor(command, options = {}, ws, context) {
       });
 
       // Close stdin since Cursor doesn't need interactive input
-      cursorProcess.stdin.end();
+      cursorProcess.stdin?.end();
     };
 
     runCursorProcess(baseArgs, 'initial');
   });
 }
 
-function abortCursorSession(sessionId) {
+function abortCursorSession(sessionId: string): boolean {
   const process = activeCursorProcesses.get(sessionId);
   if (process) {
     console.log(`Aborting Cursor session: ${sessionId}`);
@@ -386,22 +422,8 @@ function abortCursorSession(sessionId) {
   return false;
 }
 
-function isCursorSessionActive(sessionId) {
-  return activeCursorProcesses.has(sessionId);
-}
-
-function getActiveCursorSessions() {
-  return Array.from(activeCursorProcesses.keys());
-}
-
-export const cursorRuntime = {
+/** Used by the Cursor provider to run and stop chat turns through `cursor-agent`. */
+export const cursorRuntime: IProviderRuntime = {
   run: spawnCursor,
   abort: abortCursorSession,
-};
-
-export {
-  spawnCursor,
-  abortCursorSession,
-  isCursorSessionActive,
-  getActiveCursorSessions
 };

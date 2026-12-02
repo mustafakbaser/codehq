@@ -1,17 +1,20 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
+import { looksLikeLocalServer, proveLocalServer, readServerMarker } from './localServerIdentity.js';
 import { ServerInstaller } from './serverInstaller.js';
+import { parseUrl } from './urlPolicy.js';
 
 const DEFAULT_PORT = 3001;
 const HOST = '127.0.0.1';
-const DISPLAY_HOST = 'localhost';
-const HEALTH_TIMEOUT_MS = 1000;
 const SERVER_START_TIMEOUT_MS = 30000;
+// How long a known server may be too busy to answer before it counts as gone.
+const SERVER_RECHECK_TIMEOUT_MS = 5000;
+const POLL_INTERVAL_MS = 300;
+const CONNECT_PROBE_TIMEOUT_MS = 500;
 const MAX_STARTUP_LOG_LINES = 300;
 const SERVER_MARKER_PATH = path.join(os.homedir(), '.cloudcli', 'local-server.json');
 const LOCAL_SERVER_URL_ENV_KEYS = [
@@ -26,43 +29,7 @@ const LOCAL_SERVER_PORT_ENV_KEYS = [
   'PORT',
 ];
 
-function requestJson(url, timeoutMs = HEALTH_TIMEOUT_MS) {
-  return new Promise((resolve) => {
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
-      let body = '';
-
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        body += chunk;
-      });
-      res.on('end', () => {
-        try {
-          resolve({
-            ok: res.statusCode >= 200 && res.statusCode < 300,
-            json: JSON.parse(body),
-          });
-        } catch {
-          resolve({ ok: false, json: null });
-        }
-      });
-    });
-
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, json: null });
-    });
-    req.on('error', () => resolve({ ok: false, json: null }));
-  });
-}
-
-async function isCloudCliServer(baseUrl) {
-  const response = await requestJson(`${baseUrl}/health`);
-  return response.ok
-    && response.json?.status === 'ok'
-    && typeof response.json?.installMode === 'string';
-}
-
-function isPortAvailable(port, host = HOST) {
+function canListen(port, host) {
   return new Promise((resolve) => {
     const server = net.createServer();
 
@@ -72,6 +39,30 @@ function isPortAvailable(port, host = HOST) {
     });
     server.listen(port, host);
   });
+}
+
+function isPortAnswering(port, host) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host });
+    const settle = (answer) => {
+      socket.destroy();
+      resolve(answer);
+    };
+    socket.setTimeout(CONNECT_PROBE_TIMEOUT_MS, () => settle(false));
+    socket.once('connect', () => settle(true));
+    socket.once('error', () => settle(false));
+  });
+}
+
+/**
+ * A loopback address can be bound while another server listens on every
+ * address, which would take that server's local connections away from it.
+ */
+async function isPortAvailable(port, host = HOST) {
+  for (const address of [HOST, '::1']) {
+    if (await isPortAnswering(port, address)) return false;
+  }
+  return canListen(port, host);
 }
 
 function getFreePort() {
@@ -125,21 +116,16 @@ function getNodeRuntime(usePackagedElectronRuntime) {
   return { command: 'node', env: {}, label: 'PATH node' };
 }
 
-function stripTrailingSlash(value) {
-  return value.endsWith('/') ? value.slice(0, -1) : value;
-}
-
 function addCandidateUrl(urls, rawUrl) {
   if (!rawUrl) return;
-  try {
-    const parsed = new URL(String(rawUrl));
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
-    parsed.hash = '';
-    parsed.search = '';
-    const normalized = stripTrailingSlash(parsed.toString());
-    if (!urls.includes(normalized)) urls.push(normalized);
-  } catch {
-    // Ignore invalid user-provided discovery values.
+  const parsed = parseUrl(rawUrl);
+  if (!parsed || parsed.protocol !== 'http:') return;
+
+  // A name can lead to two different listeners, so each address is asked itself.
+  const hostnames = parsed.hostname === 'localhost' ? [HOST, '[::1]'] : [parsed.hostname];
+  for (const hostname of hostnames) {
+    parsed.hostname = hostname;
+    if (!urls.includes(parsed.origin)) urls.push(parsed.origin);
   }
 }
 
@@ -150,25 +136,9 @@ function addCandidatePort(urls, rawPort) {
 }
 
 function getPortFromUrl(baseUrl) {
-  try {
-    const parsed = new URL(baseUrl);
-    if (parsed.port) return Number.parseInt(parsed.port, 10);
-    return parsed.protocol === 'https:' ? 443 : 80;
-  } catch {
-    return null;
-  }
-}
-
-function getDisplayUrl(baseUrl) {
-  try {
-    const parsed = new URL(baseUrl);
-    if (parsed.hostname === HOST) {
-      parsed.hostname = DISPLAY_HOST;
-    }
-    return stripTrailingSlash(parsed.toString());
-  } catch {
-    return baseUrl;
-  }
+  const parsed = parseUrl(baseUrl);
+  if (!parsed) return null;
+  return parsed.port ? Number.parseInt(parsed.port, 10) : 80;
 }
 
 async function pathExists(filePath) {
@@ -188,9 +158,11 @@ async function readServerBundleConfig(appRoot) {
       releaseTag: typeof config.releaseTag === 'string' && config.releaseTag.trim()
         ? config.releaseTag.trim()
         : '',
+      // Digests recorded when this app was built, by platform and architecture.
+      bundleDigests: config.bundles && typeof config.bundles === 'object' ? config.bundles : null,
     };
   } catch {
-    return { releaseTag: '' };
+    return { releaseTag: '', bundleDigests: null };
   }
 }
 
@@ -205,56 +177,60 @@ function getServerCwd(appRoot, serverEntry) {
   return path.resolve(path.dirname(normalizedEntry), '..', '..');
 }
 
-async function readServerMarkerUrl() {
-  try {
-    const raw = await fs.readFile(SERVER_MARKER_PATH, 'utf8');
-    const marker = JSON.parse(raw);
-    return marker.url || (marker.port ? `http://${marker.host || HOST}:${marker.port}` : null);
-  } catch {
-    return null;
-  }
-}
-
-async function getExistingServerCandidateUrls(defaultUrl) {
+function getExistingServerCandidateUrls(marker) {
   const urls = [];
 
   for (const key of LOCAL_SERVER_URL_ENV_KEYS) {
     addCandidateUrl(urls, process.env[key]);
   }
 
-  addCandidateUrl(urls, await readServerMarkerUrl());
+  addCandidateUrl(urls, marker?.url);
+  addCandidatePort(urls, marker?.port);
 
   for (const key of LOCAL_SERVER_PORT_ENV_KEYS) {
     addCandidatePort(urls, process.env[key]);
   }
 
-  addCandidateUrl(urls, defaultUrl);
+  addCandidatePort(urls, DEFAULT_PORT);
   return urls;
 }
 
-async function waitForCloudCliServer(baseUrl, timeoutMs) {
+/** Repeats `check` until it returns something, or the time is up or `stop` says so. */
+async function waitFor(check, timeoutMs, stop = () => false) {
   const startedAt = Date.now();
 
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await isCloudCliServer(baseUrl)) {
-      return true;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+  for (;;) {
+    const result = await check();
+    if (result) return result;
+    if (stop() || Date.now() - startedAt >= timeoutMs) return null;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-
-  return false;
 }
 
 export class LocalServerController {
-  constructor({ appRoot, settingsPath, isPackaged = false, appVersion, onChange }) {
+  constructor({
+    appRoot,
+    settingsPath,
+    isPackaged = false,
+    appVersion,
+    markerPath = SERVER_MARKER_PATH,
+    onChange,
+    onServerLost,
+  }) {
     this.appRoot = appRoot;
     this.settingsPath = settingsPath;
     this.isPackaged = isPackaged;
     this.appVersion = appVersion;
+    this.markerPath = markerPath;
     this.onChange = onChange;
+    this.onServerLost = onServerLost;
     this.localServerUrl = null;
     this.localServerPort = null;
+    // The secret the current server was proven with. It stays valid for as long
+    // as that process lives, also when another server replaces the marker.
+    this.localServerSecret = null;
     this.ownedServerProcess = null;
+    this.pendingResolution = null;
     this.startupLogs = [];
     this.desktopSettings = {
       keepLocalServerRunning: false,
@@ -269,11 +245,6 @@ export class LocalServerController {
 
   getLocalServerUrl() {
     return this.localServerUrl;
-  }
-
-  getHealthCheckUrl() {
-    if (!this.localServerPort) return this.localServerUrl;
-    return `http://${HOST}:${this.localServerPort}`;
   }
 
   appendStartupLog(line) {
@@ -295,7 +266,8 @@ export class LocalServerController {
     return {
       kind: 'local',
       name: 'Local CloudCLI',
-      url: this.localServerUrl || `http://${DISPLAY_HOST}:${this.localServerPort || DEFAULT_PORT}`,
+      // Nothing may be loaded before a server has proven itself.
+      url: null,
     };
   }
 
@@ -320,6 +292,14 @@ export class LocalServerController {
       }
     }
     return this.getLocalServerUrl();
+  }
+
+  /** The URL to open on this computer: the LAN address only if the same server answers there. */
+  async getVerifiedShareableWebUrl() {
+    const localUrl = await this.ensureLocalServer();
+    const shareableUrl = this.getShareableWebUrl();
+    if (!shareableUrl || shareableUrl === localUrl || !this.localServerSecret) return localUrl;
+    return (await proveLocalServer(shareableUrl, this.localServerSecret)) || localUrl;
   }
 
   getServerBindHost() {
@@ -389,6 +369,7 @@ export class LocalServerController {
     const installer = new ServerInstaller({
       version: this.appVersion,
       bundleReleaseTag: bundleConfig.releaseTag,
+      bundleDigests: bundleConfig.bundleDigests,
       onLog: (line) => this.appendStartupLog(line),
     });
     return installer.ensureInstalled();
@@ -405,7 +386,7 @@ export class LocalServerController {
     this.appendStartupLog(`cwd: ${serverCwd}`);
     this.appendStartupLog(`HOST=${bindHost} SERVER_PORT=${port}`);
 
-    this.ownedServerProcess = spawn(runtime.command, [serverEntry], {
+    const child = spawn(runtime.command, [serverEntry], {
       cwd: serverCwd,
       detached: true,
       env: {
@@ -419,55 +400,84 @@ export class LocalServerController {
       windowsHide: true,
     });
 
-    this.ownedServerProcess.once('error', (error) => {
+    this.ownedServerProcess = child;
+
+    child.once('error', (error) => {
       this.appendStartupLog(`failed to start process: ${error.message}`);
-      this.ownedServerProcess = null;
+      this.handleOwnedServerGone(child);
     });
 
-    this.ownedServerProcess.stdout?.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       for (const line of String(chunk).split(/\r?\n/)) {
         this.appendStartupLog(line);
       }
     });
 
-    this.ownedServerProcess.stderr?.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       for (const line of String(chunk).split(/\r?\n/)) {
         this.appendStartupLog(`stderr: ${line}`);
       }
     });
 
-    this.ownedServerProcess.once('exit', (code, signal) => {
+    child.once('exit', (code, signal) => {
       this.appendStartupLog(`process exited with code ${code ?? 'null'} and signal ${signal ?? 'null'}`);
-      if (this.ownedServerProcess) {
+      if (this.ownedServerProcess === child) {
         console.error(`CloudCLI desktop server exited with code ${code ?? 'null'} and signal ${signal ?? 'null'}`);
       }
-      this.ownedServerProcess = null;
+      this.handleOwnedServerGone(child);
     });
   }
 
+  /** Another program can take the port as soon as the server is gone. */
+  handleOwnedServerGone(child) {
+    if (this.ownedServerProcess !== child) return;
+    this.ownedServerProcess = null;
+    this.forgetServer();
+  }
+
+  forgetServer() {
+    const hadServer = Boolean(this.localServerUrl);
+    this.localServerUrl = null;
+    this.localServerPort = null;
+    this.localServerSecret = null;
+    if (hadServer) {
+      this.onServerLost?.();
+      this.onChange?.();
+    }
+  }
+
+  rememberServer(url, secret) {
+    this.localServerUrl = url;
+    this.localServerPort = getPortFromUrl(url);
+    this.localServerSecret = secret;
+    return url;
+  }
+
   async resolveLocalServerUrl() {
-    const defaultUrl = `http://${HOST}:${DEFAULT_PORT}`;
-    const defaultDisplayUrl = `http://${DISPLAY_HOST}:${DEFAULT_PORT}`;
     const devUrl = process.env.ELECTRON_DEV_URL;
     const forceOwnServer = process.env.ELECTRON_FORCE_OWN_SERVER === '1';
 
     if (devUrl) {
-      const ready = await waitForCloudCliServer(defaultUrl, SERVER_START_TIMEOUT_MS);
-      if (!ready) {
-        throw new Error(`Development backend did not become ready at ${defaultDisplayUrl}`);
+      // The page comes from the development server the caller named.
+      const backendUrl = `http://${HOST}:${DEFAULT_PORT}`;
+      if (!await waitFor(() => looksLikeLocalServer(backendUrl), SERVER_START_TIMEOUT_MS)) {
+        throw new Error(`Development backend did not become ready at ${backendUrl}`);
       }
+      this.rememberServer(devUrl, null);
       this.localServerPort = DEFAULT_PORT;
       return devUrl;
     }
 
     if (!forceOwnServer) {
-      const candidateUrls = await getExistingServerCandidateUrls(defaultUrl);
-      for (const candidateUrl of candidateUrls) {
-        if (await isCloudCliServer(candidateUrl)) {
-          const displayUrl = getDisplayUrl(candidateUrl);
-          this.localServerPort = getPortFromUrl(candidateUrl);
-          this.appendStartupLog(`Using existing Local CloudCLI at ${displayUrl}`);
-          return displayUrl;
+      const marker = await readServerMarker(this.markerPath);
+      for (const candidateUrl of getExistingServerCandidateUrls(marker)) {
+        const provenUrl = await proveLocalServer(candidateUrl, marker?.secret);
+        if (provenUrl) {
+          this.appendStartupLog(`Using existing Local CloudCLI at ${provenUrl}`);
+          return this.rememberServer(provenUrl, marker.secret);
+        }
+        if (await looksLikeLocalServer(candidateUrl)) {
+          this.appendStartupLog(`Not using the server at ${candidateUrl}: it could not prove that this user started it.`);
         }
       }
     }
@@ -476,46 +486,70 @@ export class LocalServerController {
 
     const port = await chooseServerPort(this.getServerBindHost());
     const serverUrl = `http://${HOST}:${port}`;
-    const displayUrl = `http://${DISPLAY_HOST}:${port}`;
-    this.localServerPort = port;
     this.startBundledServer(port, serverEntry);
 
-    const ready = await waitForCloudCliServer(serverUrl, SERVER_START_TIMEOUT_MS);
-    if (!ready) {
+    // Another program can win the port between the check and the server's own
+    // bind, so the wait asks for the same proof.
+    let secret = null;
+    const provenUrl = await waitFor(async () => {
+      secret = (await readServerMarker(this.markerPath))?.secret ?? null;
+      return proveLocalServer(serverUrl, secret);
+    }, SERVER_START_TIMEOUT_MS, () => !this.ownedServerProcess);
+
+    if (!provenUrl || !this.ownedServerProcess) {
       const recentLogs = this.getStartupLogs().slice(-20).join('\n');
       await this.shutdownOwnedServer();
       this.localServerPort = null;
       throw new Error([
-        `Bundled backend did not become ready at ${displayUrl}.`,
+        `Bundled backend did not become ready at ${serverUrl}.`,
         recentLogs ? `Recent startup output:\n${recentLogs}` : 'No startup output was captured.',
       ].join('\n\n'));
     }
 
-    this.appendStartupLog(`Local CloudCLI ready at ${displayUrl}`);
-    this.localServerUrl = displayUrl;
-    return displayUrl;
+    this.appendStartupLog(`Local CloudCLI ready at ${provenUrl}`);
+    return this.rememberServer(provenUrl, secret);
   }
 
-  async ensureLocalServer() {
-    if (!this.localServerUrl) {
-      this.localServerUrl = await this.resolveLocalServerUrl();
+  /** Whether the server in use is still the one that was proven. */
+  async isCurrentServerProven() {
+    if (!this.localServerUrl) return false;
+    if (process.env.ELECTRON_DEV_URL) return true;
+
+    const { localServerUrl: url, localServerSecret: secret } = this;
+    const provenUrl = await waitFor(
+      () => proveLocalServer(url, secret),
+      SERVER_RECHECK_TIMEOUT_MS,
+      () => this.localServerUrl !== url,
+    );
+    return provenUrl === url && this.localServerUrl === url;
+  }
+
+  async ensureProvenServer() {
+    if (await this.isCurrentServerProven()) return this.localServerUrl;
+    if (this.localServerUrl && this.ownedServerProcess) {
+      // It is still running and may hold work in progress, so it is not replaced.
+      throw new Error('Local CloudCLI is not responding. Try again in a moment, or quit and reopen the app.');
     }
-    return this.localServerUrl;
+    this.forgetServer();
+    return this.resolveLocalServerUrl();
+  }
+
+  /**
+   * Returns the URL of a server that has just proven itself, starting one if
+   * needed. Callers load or hand out the URL right away and do not keep it.
+   */
+  async ensureLocalServer() {
+    this.pendingResolution ??= this.ensureProvenServer().finally(() => {
+      this.pendingResolution = null;
+    });
+    return this.pendingResolution;
   }
 
   async getResolvedTarget() {
-    await this.ensureLocalServer();
     return {
       kind: 'local',
       name: 'Local CloudCLI',
-      url: this.localServerUrl,
-    };
-  }
-
-  async loadLocalTarget() {
-    return {
-      pendingTarget: this.getPendingTarget(),
-      target: await this.getResolvedTarget(),
+      url: await this.ensureLocalServer(),
     };
   }
 
@@ -534,6 +568,7 @@ export class LocalServerController {
 
     const child = this.ownedServerProcess;
     this.ownedServerProcess = null;
+    this.forgetServer();
     child.kill('SIGTERM');
 
     await new Promise((resolve) => {
@@ -545,5 +580,3 @@ export class LocalServerController {
     });
   }
 }
-
-export { DEFAULT_PORT, HOST };

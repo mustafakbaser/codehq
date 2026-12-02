@@ -47,6 +47,7 @@ const runtimeContext: ProviderRuntimeContext = {
   getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
   normalizeMessage: () => [],
   isProviderInstalled: async () => true,
+  isProjectSettingsTrusted: async () => false,
 };
 
 async function waitFor(condition: () => boolean, label: string, timeoutMs = 10_000): Promise<void> {

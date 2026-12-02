@@ -6,10 +6,13 @@ import express from 'express';
 import type { ProviderRunFunction } from '@/shared/types.js';
 import { AppError, getGitErrorDetails } from '@/shared/utils.js';
 
-// cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution.
 import { parseGitLogWithStats, parseGitStatusOutput } from './git-parsing.service.js';
 import { deleteLocalBranch } from './git-branch.service.js';
 import { getBranchDiffForFile, listBranchDiffFiles } from './git-branch-diff.service.js';
+import { generateCommitMessage } from './git-commit-message.service.js';
+import { createGitRunner } from './git-process.service.js';
+import { readCurrentBranch, readUpstream, validateBranchName } from './git-ref.service.js';
+import { readExactFileStatus, readFileForEditor, readUntrackedFileForDiff } from './git-working-file.service.js';
 
 type GitRouterDependencies = {
   fileSystem: typeof import('node:fs/promises');
@@ -22,68 +25,42 @@ type GitRouterDependencies = {
 /** Creates Git routes around explicit repository, filesystem, subprocess, and AI adapters. */
 export function createGitRouter(dependencies: GitRouterDependencies): express.Router {
 const fs = dependencies.fileSystem;
-const spawn = dependencies.spawnProcess;
 const projectsDb = { getProjectPathById: dependencies.resolveProjectPathById };
-const queryClaudeSDK = dependencies.queryClaude;
-const spawnCursor = dependencies.queryCursor;
 const router = express.Router();
 const COMMIT_DIFF_CHARACTER_LIMIT = 500_000;
+const DIFF_BYTE_LIMIT = 8 * 1024 * 1024;
+const DIFF_TRUNCATED_NOTICE = '\n\n... Diff truncated to keep the UI responsive ...';
 
-function spawnAsync(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      ...options,
-      shell: false,
-    });
+// cross-spawn: drop-in spawn with Windows .cmd/PATHEXT resolution.
+const runGit = createGitRunner(dependencies.spawnProcess);
 
-    let stdout = '';
-    let stderr = '';
+// Inspection: nothing the repository configures is started.
+function readGit(args, options = {}) {
+  return runGit(args, { ...options, mode: 'read' });
+}
 
-    child.stdout.on('data', (data) => {
-      stdout += data.toString();
-    });
+// Something the user asked for in the panel: the repository's hooks run.
+function userGit(args, options = {}) {
+  return runGit(args, { ...options, mode: 'user' });
+}
 
-    child.stderr.on('data', (data) => {
-      stderr += data.toString();
-    });
-
-    child.on('error', (error) => {
-      reject(error);
-    });
-
-    child.on('close', (code) => {
-      if (code === 0) {
-        resolve({ stdout, stderr });
-        return;
-      }
-
-      const error = new Error(`Command failed: ${command} ${args.join(' ')}`);
-      error.code = code;
-      error.stdout = stdout;
-      error.stderr = stderr;
-      reject(error);
-    });
-  });
+// Output that is only displayed may be cut; the notice says so in the view.
+async function readDiff(args, cwd) {
+  const { stdout, truncated } = await readGit(args, { cwd, allowTruncated: true, maxOutputBytes: DIFF_BYTE_LIMIT });
+  return truncated ? `${stdout}${DIFF_TRUNCATED_NOTICE}` : stdout;
 }
 
 // Input validation helpers (defense-in-depth)
 function validateCommitRef(commit) {
   // Allow hex hashes, HEAD, HEAD~N, HEAD^N, tag names, branch names
-  if (!/^[a-zA-Z0-9._~^{}@\/-]+$/.test(commit)) {
+  if (typeof commit !== 'string' || commit.startsWith('-') || !/^[a-zA-Z0-9._~^{}@\/-]+$/.test(commit)) {
     throw new Error('Invalid commit reference');
   }
   return commit;
 }
 
-function validateBranchName(branch) {
-  if (!/^[a-zA-Z0-9._\/-]+$/.test(branch)) {
-    throw new Error('Invalid branch name');
-  }
-  return branch;
-}
-
 function validateFilePath(file, projectPath) {
-  if (!file || file.includes('\0')) {
+  if (typeof file !== 'string' || !file || file.includes('\0')) {
     throw new Error('Invalid file path');
   }
   // Prevent path traversal: resolve the file relative to the project root
@@ -99,7 +76,7 @@ function validateFilePath(file, projectPath) {
 }
 
 function validateRemoteName(remote) {
-  if (!/^[a-zA-Z0-9._-]+$/.test(remote)) {
+  if (remote.startsWith('-') || !/^[a-zA-Z0-9._-]+$/.test(remote)) {
     throw new Error('Invalid remote name');
   }
   return remote;
@@ -178,7 +155,7 @@ async function validateGitRepository(projectPath) {
 
   try {
     // Allow any directory that is inside a work tree (repo root or nested folder).
-    const { stdout: insideWorkTreeOutput } = await spawnAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: projectPath });
+    const { stdout: insideWorkTreeOutput } = await readGit(['rev-parse', '--is-inside-work-tree'], { cwd: projectPath });
     const isInsideWorkTree = insideWorkTreeOutput.trim() === 'true';
     if (!isInsideWorkTree) {
       throw new AppError('Not a git repository', {
@@ -188,7 +165,7 @@ async function validateGitRepository(projectPath) {
     }
 
     // Ensure git can resolve the repository root for this directory.
-    await spawnAsync('git', ['rev-parse', '--show-toplevel'], { cwd: projectPath });
+    await readGit(['rev-parse', '--show-toplevel'], { cwd: projectPath });
   } catch (error) {
     if (
       error instanceof AppError
@@ -216,25 +193,13 @@ function isMissingHeadRevisionError(error) {
     || errorDetails.includes('bad revision');
 }
 
-async function getCurrentBranchName(projectPath) {
-  try {
-    // symbolic-ref works even when the repository has no commits.
-    const { stdout } = await spawnAsync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: projectPath });
-    const branchName = stdout.trim();
-    if (branchName) {
-      return branchName;
-    }
-  } catch (error) {
-    // Fall back to rev-parse for detached HEAD and older git edge cases.
-  }
-
-  const { stdout } = await spawnAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: projectPath });
-  return stdout.trim();
+function getCurrentBranchName(projectPath) {
+  return readCurrentBranch(runGit, projectPath);
 }
 
 async function repositoryHasCommits(projectPath) {
   try {
-    await spawnAsync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: projectPath });
+    await readGit(['rev-parse', '--verify', 'HEAD'], { cwd: projectPath });
     return true;
   } catch (error) {
     if (isMissingHeadRevisionError(error)) {
@@ -245,29 +210,16 @@ async function repositoryHasCommits(projectPath) {
 }
 
 async function getRepositoryRootPath(projectPath) {
-  const { stdout } = await spawnAsync('git', ['rev-parse', '--show-toplevel'], { cwd: projectPath });
+  const { stdout } = await readGit(['rev-parse', '--show-toplevel'], { cwd: projectPath });
   return stdout.trim();
 }
 
 function normalizeRepositoryRelativeFilePath(filePath) {
-  return String(filePath)
-    .replace(/\\/g, '/')
+  // Elsewhere a backslash is an ordinary character: `a\b` must not become `a/b`.
+  const slashed = path.sep === '\\' ? String(filePath).replace(/\\/g, '/') : String(filePath);
+  return slashed
     .replace(/^\.\/+/, '')
-    .replace(/^\/+/, '')
-    .trim();
-}
-
-function parseStatusFilePaths(statusOutput) {
-  return statusOutput
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .filter((line) => line.trim())
-    .map((line) => {
-      const statusPath = line.substring(3);
-      const renamedFilePath = statusPath.split(' -> ')[1];
-      return normalizeRepositoryRelativeFilePath(renamedFilePath || statusPath);
-    })
-    .filter(Boolean);
+    .replace(/^\/+/, '');
 }
 
 function buildFilePathCandidates(projectPath, repositoryRootPath, filePath) {
@@ -293,7 +245,7 @@ async function resolveRepositoryFilePath(projectPath, filePath) {
   const candidateFilePaths = buildFilePathCandidates(projectPath, repositoryRootPath, filePath);
 
   for (const candidateFilePath of candidateFilePaths) {
-    const { stdout } = await spawnAsync('git', ['status', '--porcelain', '--', candidateFilePath], { cwd: repositoryRootPath });
+    const { stdout } = await readGit(['status', '--porcelain', '--', candidateFilePath], { cwd: repositoryRootPath });
     if (stdout.trim()) {
       return {
         repositoryRootPath,
@@ -305,8 +257,11 @@ async function resolveRepositoryFilePath(projectPath, filePath) {
   // If the caller sent a bare filename (e.g. "hello.ts"), recover it from changed files.
   const normalizedFilePath = normalizeRepositoryRelativeFilePath(filePath);
   if (!normalizedFilePath.includes('/')) {
-    const { stdout: repositoryStatusOutput } = await spawnAsync('git', ['status', '--porcelain'], { cwd: repositoryRootPath });
-    const changedFilePaths = parseStatusFilePaths(repositoryStatusOutput);
+    const { stdout: repositoryStatusOutput } = await readGit(['status', '--porcelain=v1', '-z'], { cwd: repositoryRootPath });
+    const changes = parseGitStatusOutput(repositoryStatusOutput);
+    const changedFilePaths = [...new Set([
+      ...changes.modified, ...changes.added, ...changes.deleted, ...changes.untracked,
+    ])];
     const suffixMatches = changedFilePaths.filter(
       (changedFilePath) => changedFilePath === normalizedFilePath || changedFilePath.endsWith(`/${normalizedFilePath}`),
     );
@@ -322,6 +277,20 @@ async function resolveRepositoryFilePath(projectPath, filePath) {
   return {
     repositoryRootPath,
     repositoryRelativeFilePath: candidateFilePaths[0],
+  };
+}
+
+// For discard and delete: the path exactly as the panel listed it, relative to
+// the repository root. A stale name must not be recovered to another file.
+async function resolveExactRepositoryFilePath(projectPath, filePath) {
+  validateFilePath(filePath);
+  const repositoryRootPath = await getRepositoryRootPath(projectPath);
+  const repositoryRelativeFilePath = normalizeRepositoryRelativeFilePath(filePath);
+  validateFilePath(repositoryRelativeFilePath, repositoryRootPath);
+  return {
+    repositoryRootPath,
+    repositoryRelativeFilePath,
+    status: await readExactFileStatus(runGit, repositoryRootPath, repositoryRelativeFilePath),
   };
 }
 
@@ -342,7 +311,7 @@ router.get('/status', async (req, res) => {
     const branch = await getCurrentBranchName(projectPath);
     const hasCommits = await repositoryHasCommits(projectPath);
 
-    const { stdout: statusOutput } = await spawnAsync('git', ['status', '--porcelain=v1', '-z'], { cwd: projectPath });
+    const { stdout: statusOutput } = await readGit(['status', '--porcelain=v1', '-z'], { cwd: projectPath });
     const { modified, added, deleted, untracked, staged } = parseGitStatusOutput(statusOutput);
 
     res.json({
@@ -396,7 +365,7 @@ router.post('/init', async (req, res) => {
       return res.json({ success: true, output: 'Repository already initialized' });
     }
 
-    const { stdout, stderr } = await spawnAsync('git', ['init'], { cwd: projectPath });
+    const { stdout, stderr } = await userGit(['init'], { cwd: projectPath });
     res.json({ success: true, output: stdout.trim() || stderr.trim() });
   } catch (error) {
     console.error('Git init error:', error);
@@ -424,8 +393,7 @@ router.get('/diff', async (req, res) => {
     } = await resolveRepositoryFilePath(projectPath, file);
 
     // Check if file is untracked or deleted
-    const { stdout: statusOutput } = await spawnAsync(
-      'git',
+    const { stdout: statusOutput } = await readGit(
       ['status', '--porcelain', '--', repositoryRelativeFilePath],
       { cwd: repositoryRootPath },
     );
@@ -436,46 +404,34 @@ router.get('/diff', async (req, res) => {
     if (isUntracked) {
       // For untracked files, show the entire file content as additions
       const filePath = path.join(repositoryRootPath, repositoryRelativeFilePath);
-      const stats = await fs.stat(filePath);
+      const stats = await fs.lstat(filePath);
 
       if (stats.isDirectory()) {
         // For directories, show a simple message
         diff = `Directory: ${repositoryRelativeFilePath}\n(Cannot show diff for directories)`;
       } else {
-        const fileContent = await fs.readFile(filePath, 'utf-8');
+        const fileContent = await readUntrackedFileForDiff(repositoryRootPath, repositoryRelativeFilePath);
         const lines = fileContent.split('\n');
         diff = `--- /dev/null\n+++ b/${repositoryRelativeFilePath}\n@@ -0,0 +1,${lines.length} @@\n` +
                lines.map(line => `+${line}`).join('\n');
       }
     } else if (isDeleted) {
       // For deleted files, show the entire file content from HEAD as deletions
-      const { stdout: fileContent } = await spawnAsync(
-        'git',
-        ['show', `HEAD:${repositoryRelativeFilePath}`],
-        { cwd: repositoryRootPath },
-      );
+      const fileContent = await readDiff(['show', `HEAD:${repositoryRelativeFilePath}`], repositoryRootPath);
       const lines = fileContent.split('\n');
       diff = `--- a/${repositoryRelativeFilePath}\n+++ /dev/null\n@@ -1,${lines.length} +0,0 @@\n` +
              lines.map(line => `-${line}`).join('\n');
     } else {
       // Get diff for tracked files
       // First check for unstaged changes (working tree vs index)
-      const { stdout: unstagedDiff } = await spawnAsync(
-        'git',
-        ['diff', '--', repositoryRelativeFilePath],
-        { cwd: repositoryRootPath },
-      );
+      const unstagedDiff = await readDiff(['diff', '--', repositoryRelativeFilePath], repositoryRootPath);
 
       if (unstagedDiff) {
         // Show unstaged changes if they exist
         diff = stripDiffHeaders(unstagedDiff);
       } else {
         // If no unstaged changes, check for staged changes (index vs HEAD)
-        const { stdout: stagedDiff } = await spawnAsync(
-          'git',
-          ['diff', '--cached', '--', repositoryRelativeFilePath],
-          { cwd: repositoryRootPath },
-        );
+        const stagedDiff = await readDiff(['diff', '--cached', '--', repositoryRelativeFilePath], repositoryRootPath);
         diff = stripDiffHeaders(stagedDiff) || '';
       }
     }
@@ -507,8 +463,7 @@ router.get('/file-with-diff', async (req, res) => {
     } = await resolveRepositoryFilePath(projectPath, file);
 
     // Check file status
-    const { stdout: statusOutput } = await spawnAsync(
-      'git',
+    const { stdout: statusOutput } = await readGit(
       ['status', '--porcelain', '--', repositoryRelativeFilePath],
       { cwd: repositoryRootPath },
     );
@@ -520,8 +475,7 @@ router.get('/file-with-diff', async (req, res) => {
 
     if (isDeleted) {
       // For deleted files, get content from HEAD
-      const { stdout: headContent } = await spawnAsync(
-        'git',
+      const { stdout: headContent } = await readGit(
         ['show', `HEAD:${repositoryRelativeFilePath}`],
         { cwd: repositoryRootPath },
       );
@@ -537,18 +491,20 @@ router.get('/file-with-diff', async (req, res) => {
         return res.status(400).json({ error: 'Cannot show diff for directories' });
       }
 
-      currentContent = await fs.readFile(filePath, 'utf-8');
+      currentContent = await readFileForEditor(repositoryRootPath, repositoryRelativeFilePath);
 
       if (!isUntracked) {
         // Get the old content from HEAD for tracked files
         try {
-          const { stdout: headContent } = await spawnAsync(
-            'git',
+          const { stdout: headContent } = await readGit(
             ['show', `HEAD:${repositoryRelativeFilePath}`],
             { cwd: repositoryRootPath },
           );
           oldContent = headContent;
         } catch (error) {
+          if (error instanceof AppError) {
+            throw error;
+          }
           // File might be newly added to git (staged but not committed)
           oldContent = '';
         }
@@ -583,17 +539,17 @@ router.post('/initial-commit', async (req, res) => {
 
     // Check if there are already commits
     try {
-      await spawnAsync('git', ['rev-parse', 'HEAD'], { cwd: projectPath });
+      await readGit(['rev-parse', 'HEAD'], { cwd: projectPath });
       return res.status(400).json({ error: 'Repository already has commits. Use regular commit instead.' });
     } catch (error) {
       // No HEAD - this is good, we can create initial commit
     }
 
     // Add all files
-    await spawnAsync('git', ['add', '.'], { cwd: projectPath });
+    await userGit(['add', '.'], { cwd: projectPath });
 
     // Create initial commit
-    const { stdout } = await spawnAsync('git', ['commit', '-m', 'Initial commit'], { cwd: projectPath });
+    const { stdout } = await userGit(['commit', '-m', 'Initial commit'], { cwd: projectPath });
 
     res.json({ success: true, output: stdout, message: 'Initial commit created successfully' });
   } catch (error) {
@@ -629,11 +585,11 @@ router.post('/commit', async (req, res) => {
     // Stage selected files
     for (const file of files) {
       const { repositoryRelativeFilePath } = await resolveRepositoryFilePath(projectPath, file);
-      await spawnAsync('git', ['add', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+      await userGit(['add', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
     }
 
     // Commit with message
-    const { stdout } = await spawnAsync('git', ['commit', '-m', message], { cwd: repositoryRootPath });
+    const { stdout } = await userGit(['commit', '-m', message], { cwd: repositoryRootPath });
     
     res.json({ success: true, output: stdout });
   } catch (error) {
@@ -658,7 +614,7 @@ router.post('/stage', async (req, res) => {
 
     for (const file of files) {
       const { repositoryRelativeFilePath } = await resolveRepositoryFilePath(projectPath, file);
-      await spawnAsync('git', ['add', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+      await userGit(['add', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
     }
 
     res.json({ success: true });
@@ -685,11 +641,11 @@ router.post('/unstage', async (req, res) => {
     for (const file of files) {
       const { repositoryRelativeFilePath } = await resolveRepositoryFilePath(projectPath, file);
       if (hasCommits) {
-        await spawnAsync('git', ['reset', 'HEAD', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+        await userGit(['reset', 'HEAD', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
       } else {
         // No HEAD to reset against before the first commit; dropping the
         // index entry is the only way to unstage while keeping the file.
-        await spawnAsync('git', ['rm', '--cached', '-r', '--force', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+        await userGit(['rm', '--cached', '-r', '--force', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
       }
     }
 
@@ -713,7 +669,7 @@ router.post('/revert-local-commit', async (req, res) => {
     await validateGitRepository(projectPath);
 
     try {
-      await spawnAsync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: projectPath });
+      await readGit(['rev-parse', '--verify', 'HEAD'], { cwd: projectPath });
     } catch (error) {
       return res.status(400).json({
         error: 'No local commit to revert',
@@ -723,7 +679,7 @@ router.post('/revert-local-commit', async (req, res) => {
 
     try {
       // Soft reset rewinds one commit while preserving all file changes in the index.
-      await spawnAsync('git', ['reset', '--soft', 'HEAD~1'], { cwd: projectPath });
+      await userGit(['reset', '--soft', 'HEAD~1'], { cwd: projectPath });
     } catch (error) {
       const errorDetails = `${error.stderr || ''} ${error.message || ''}`;
       const isInitialCommit = errorDetails.includes('HEAD~1') &&
@@ -734,7 +690,7 @@ router.post('/revert-local-commit', async (req, res) => {
       }
 
       // Initial commit has no parent; deleting HEAD uncommits it and keeps files staged.
-      await spawnAsync('git', ['update-ref', '-d', 'HEAD'], { cwd: projectPath });
+      await userGit(['update-ref', '-d', 'HEAD'], { cwd: projectPath });
     }
 
     res.json({
@@ -762,7 +718,7 @@ router.get('/branches', async (req, res) => {
     await validateGitRepository(projectPath);
     
     // Get all branches
-    const { stdout } = await spawnAsync('git', ['branch', '-a'], { cwd: projectPath });
+    const { stdout } = await readGit(['branch', '-a'], { cwd: projectPath });
 
     const rawLines = stdout
       .split('\n')
@@ -831,7 +787,7 @@ router.get('/branch-diff', async (req, res) => {
     const result = await listBranchDiffFiles({
       projectPath: repositoryRootPath,
       base,
-      runCommand: spawnAsync,
+      runCommand: (_command, args, options) => readGit(args, options),
     });
     res.json(result);
   } catch (error) {
@@ -879,8 +835,10 @@ router.get('/branch-diff/file', async (req, res) => {
       base,
       file: repositoryRelativeFilePath,
       oldPath: repositoryRelativeOldPath,
-      runCommand: spawnAsync,
-      readFile: (absolutePath) => fs.readFile(absolutePath, 'utf-8'),
+      runCommand: async (_command, args, { cwd }) => (args[0] === 'diff'
+        ? { stdout: await readDiff(args, cwd), stderr: '' }
+        : readGit(args, { cwd })),
+      readFile: (absolutePath) => readUntrackedFileForDiff(repositoryRootPath, absolutePath),
     });
     res.json({ diff: stripDiffHeaders(diff) });
   } catch (error) {
@@ -899,9 +857,9 @@ router.post('/checkout', async (req, res) => {
   try {
     const projectPath = await getActualProjectPath(project);
     
-    // Checkout the branch
+    // `switch` only ever moves to a branch: a file, tag or commit with this name is refused.
     validateBranchName(branch);
-    const { stdout } = await spawnAsync('git', ['checkout', branch], { cwd: projectPath });
+    const { stdout } = await userGit(['switch', branch], { cwd: projectPath });
     
     res.json({ success: true, output: stdout });
   } catch (error) {
@@ -923,7 +881,7 @@ router.post('/create-branch', async (req, res) => {
     
     // Create and checkout new branch
     validateBranchName(branch);
-    const { stdout } = await spawnAsync('git', ['checkout', '-b', branch], { cwd: projectPath });
+    const { stdout } = await userGit(['checkout', '-b', branch], { cwd: projectPath });
     
     res.json({ success: true, output: stdout });
   } catch (error) {
@@ -952,7 +910,7 @@ router.post('/delete-branch', async (req, res) => {
       projectPath,
       branch,
       force,
-      runCommand: spawnAsync,
+      runCommand: (_command, args, options) => userGit(args, options),
     });
     res.json({ success: true, output: stdout });
   } catch (error) {
@@ -988,8 +946,7 @@ router.get('/commits', async (req, res) => {
     // `--topo-order` guarantee children appear before their parents across
     // every branch, which the frontend lane-assignment relies on.
     // `--shortstat` replaces the previous per-commit `git show --stat` calls.
-    const { stdout } = await spawnAsync(
-      'git',
+    const { stdout } = await readGit(
       [
         'log',
         '--branches',
@@ -1026,14 +983,14 @@ router.get('/commit-diff', async (req, res) => {
     validateCommitRef(commit);
 
     // Get diff for the commit
-    const { stdout } = await spawnAsync(
-      'git', ['show', commit],
-      { cwd: projectPath }
+    const { stdout, truncated } = await readGit(
+      ['show', commit, '--'],
+      { cwd: projectPath, allowTruncated: true, maxOutputBytes: DIFF_BYTE_LIMIT }
     );
 
-    const isTruncated = stdout.length > COMMIT_DIFF_CHARACTER_LIMIT;
+    const isTruncated = truncated || stdout.length > COMMIT_DIFF_CHARACTER_LIMIT;
     const diff = isTruncated
-      ? `${stdout.slice(0, COMMIT_DIFF_CHARACTER_LIMIT)}\n\n... Diff truncated to keep the UI responsive ...`
+      ? `${stdout.slice(0, COMMIT_DIFF_CHARACTER_LIMIT)}${DIFF_TRUNCATED_NOTICE}`
       : stdout;
 
     res.json({ diff, isTruncated });
@@ -1047,7 +1004,7 @@ router.get('/commit-diff', async (req, res) => {
 router.post('/generate-commit-message', async (req, res) => {
   const { project, files, provider = 'claude' } = req.body;
 
-  if (!project || !files || files.length === 0) {
+  if (!project || !Array.isArray(files) || files.length === 0) {
     return res.status(400).json({ error: 'Project id and files are required' });
   }
 
@@ -1061,46 +1018,14 @@ router.post('/generate-commit-message', async (req, res) => {
     await validateGitRepository(projectPath);
     const repositoryRootPath = await getRepositoryRootPath(projectPath);
 
-    // Get diff for selected files
-    let diffContext = '';
+    const repositoryFiles = [];
     for (const file of files) {
-      try {
-        const { repositoryRelativeFilePath } = await resolveRepositoryFilePath(projectPath, file);
-        const { stdout } = await spawnAsync(
-          'git', ['diff', 'HEAD', '--', repositoryRelativeFilePath],
-          { cwd: repositoryRootPath }
-        );
-        if (stdout) {
-          diffContext += `\n--- ${repositoryRelativeFilePath} ---\n${stdout}`;
-        }
-      } catch (error) {
-        console.error(`Error getting diff for ${file}:`, error);
-      }
+      repositoryFiles.push((await resolveRepositoryFilePath(projectPath, file)).repositoryRelativeFilePath);
     }
-
-    // If no diff found, might be untracked files
-    if (!diffContext.trim()) {
-      // Try to get content of untracked files
-      for (const file of files) {
-        try {
-          const { repositoryRelativeFilePath } = await resolveRepositoryFilePath(projectPath, file);
-          const filePath = path.join(repositoryRootPath, repositoryRelativeFilePath);
-          const stats = await fs.stat(filePath);
-
-          if (!stats.isDirectory()) {
-            const content = await fs.readFile(filePath, 'utf-8');
-            diffContext += `\n--- ${repositoryRelativeFilePath} (new file) ---\n${content.substring(0, 1000)}\n`;
-          } else {
-            diffContext += `\n--- ${repositoryRelativeFilePath} (new directory) ---\n`;
-          }
-        } catch (error) {
-          console.error(`Error reading file ${file}:`, error);
-        }
-      }
-    }
-
-    // Generate commit message using AI
-    const message = await generateCommitMessageWithAI(files, diffContext, provider, projectPath);
+    const message = await generateCommitMessage(
+      { repositoryRootPath, projectPath, files: repositoryFiles, provider },
+      { runGit, queryClaude: dependencies.queryClaude, queryCursor: dependencies.queryCursor },
+    );
 
     res.json({ message });
   } catch (error) {
@@ -1108,146 +1033,6 @@ router.post('/generate-commit-message', async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-
-/**
- * Generates a commit message using AI (Claude SDK or Cursor CLI)
- * @param {Array<string>} files - List of changed files
- * @param {string} diffContext - Git diff content
- * @param {string} provider - 'claude' or 'cursor'
- * @param {string} projectPath - Project directory path
- * @returns {Promise<string>} Generated commit message
- */
-async function generateCommitMessageWithAI(files, diffContext, provider, projectPath) {
-  // Create the prompt
-  const prompt = `Generate a conventional commit message for these changes.
-
-REQUIREMENTS:
-- Format: type(scope): subject
-- Include body explaining what changed and why
-- Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore
-- Subject under 50 chars, body wrapped at 72 chars
-- Focus on user-facing changes, not implementation details
-- Consider what's being added AND removed
-- Return ONLY the commit message (no markdown, explanations, or code blocks)
-
-FILES CHANGED:
-${files.map(f => `- ${f}`).join('\n')}
-
-DIFFS:
-${diffContext.substring(0, 4000)}
-
-Generate the commit message:`;
-
-  try {
-    // Create a simple writer that collects the response
-    let responseText = '';
-    const writer = {
-      send: (data) => {
-        try {
-          const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-          console.log('🔍 Writer received message type:', parsed.type);
-
-          // Handle different message formats from Claude SDK and Cursor CLI
-          // Claude SDK sends: {type: 'claude-response', data: {message: {content: [...]}}}
-          if (parsed.type === 'claude-response' && parsed.data) {
-            const message = parsed.data.message || parsed.data;
-            console.log('📦 Claude response message:', JSON.stringify(message, null, 2).substring(0, 500));
-            if (message.content && Array.isArray(message.content)) {
-              // Extract text from content array
-              for (const item of message.content) {
-                if (item.type === 'text' && item.text) {
-                  console.log('✅ Extracted text chunk:', item.text.substring(0, 100));
-                  responseText += item.text;
-                }
-              }
-            }
-          }
-          // Cursor CLI sends: {type: 'cursor-output', output: '...'}
-          else if (parsed.type === 'cursor-output' && parsed.output) {
-            console.log('✅ Cursor output:', parsed.output.substring(0, 100));
-            responseText += parsed.output;
-          }
-          // Also handle direct text messages
-          else if (parsed.type === 'text' && parsed.text) {
-            console.log('✅ Direct text:', parsed.text.substring(0, 100));
-            responseText += parsed.text;
-          }
-        } catch (e) {
-          // Ignore parse errors
-          console.error('Error parsing writer data:', e);
-        }
-      },
-      setSessionId: () => {}, // No-op for this use case
-    };
-
-    console.log('🚀 Calling AI agent with provider:', provider);
-    console.log('📝 Prompt length:', prompt.length);
-
-    // Call the appropriate agent
-    if (provider === 'claude') {
-      await queryClaudeSDK(prompt, {
-        cwd: projectPath,
-        permissionMode: 'bypassPermissions',
-        model: 'sonnet',
-        unattended: true, // No person is there to answer an MCP server's request for input
-      }, writer);
-    } else if (provider === 'cursor') {
-      await spawnCursor(prompt, {
-        cwd: projectPath,
-        skipPermissions: true
-      }, writer);
-    }
-
-    console.log('📊 Total response text collected:', responseText.length, 'characters');
-    console.log('📄 Response preview:', responseText.substring(0, 200));
-
-    // Clean up the response
-    const cleanedMessage = cleanCommitMessage(responseText);
-    console.log('🧹 Cleaned message:', cleanedMessage.substring(0, 200));
-
-    return cleanedMessage || 'chore: update files';
-  } catch (error) {
-    console.error('Error generating commit message with AI:', error);
-    // Fallback to simple message
-    return `chore: update ${files.length} file${files.length !== 1 ? 's' : ''}`;
-  }
-}
-
-/**
- * Cleans the AI-generated commit message by removing markdown, code blocks, and extra formatting
- * @param {string} text - Raw AI response
- * @returns {string} Clean commit message
- */
-function cleanCommitMessage(text) {
-  if (!text || !text.trim()) {
-    return '';
-  }
-
-  let cleaned = text.trim();
-
-  // Remove markdown code blocks
-  cleaned = cleaned.replace(/```[a-z]*\n/g, '');
-  cleaned = cleaned.replace(/```/g, '');
-
-  // Remove markdown headers
-  cleaned = cleaned.replace(/^#+\s*/gm, '');
-
-  // Remove leading/trailing quotes
-  cleaned = cleaned.replace(/^["']|["']$/g, '');
-
-  // If there are multiple lines, take everything (subject + body)
-  // Just clean up extra blank lines
-  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
-
-  // Remove any explanatory text before the actual commit message
-  // Look for conventional commit pattern and start from there
-  const conventionalCommitMatch = cleaned.match(/(feat|fix|docs|style|refactor|perf|test|build|ci|chore)(\(.+?\))?:.+/s);
-  if (conventionalCommitMatch) {
-    cleaned = cleaned.substring(cleaned.indexOf(conventionalCommitMatch[0]));
-  }
-
-  return cleaned.trim();
-}
 
 // Get remote status (ahead/behind commits with smart remote detection)
 router.get('/remote-status', async (req, res) => {
@@ -1264,7 +1049,7 @@ router.get('/remote-status', async (req, res) => {
     const branch = await getCurrentBranchName(projectPath);
     const hasCommits = await repositoryHasCommits(projectPath);
 
-    const { stdout: remoteOutput } = await spawnAsync('git', ['remote'], { cwd: projectPath });
+    const { stdout: remoteOutput } = await readGit(['remote'], { cwd: projectPath });
     const remotes = remoteOutput.trim().split('\n').filter(r => r.trim());
     const hasRemote = remotes.length > 0;
     const fallbackRemoteName = hasRemote
@@ -1286,14 +1071,8 @@ router.get('/remote-status', async (req, res) => {
       });
     }
 
-    // Check if there's a remote tracking branch (smart detection)
-    let trackingBranch;
-    let remoteName;
-    try {
-      const { stdout } = await spawnAsync('git', ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`], { cwd: projectPath });
-      trackingBranch = stdout.trim();
-      remoteName = trackingBranch.split('/')[0]; // Extract remote name (e.g., "origin/main" -> "origin")
-    } catch (error) {
+    const upstream = await readUpstream(runGit, projectPath, branch);
+    if (!upstream) {
       return res.json({
         hasRemote,
         hasUpstream: false,
@@ -1304,8 +1083,8 @@ router.get('/remote-status', async (req, res) => {
     }
 
     // Get ahead/behind counts
-    const { stdout: countOutput } = await spawnAsync(
-      'git', ['rev-list', '--count', '--left-right', `${trackingBranch}...HEAD`],
+    const { stdout: countOutput } = await readGit(
+      ['rev-list', '--count', '--left-right', `${upstream.trackingRef}...HEAD`],
       { cwd: projectPath }
     );
     
@@ -1315,8 +1094,8 @@ router.get('/remote-status', async (req, res) => {
       hasRemote: true,
       hasUpstream: true,
       branch,
-      remoteBranch: trackingBranch,
-      remoteName,
+      remoteBranch: upstream.shortName,
+      remoteName: upstream.remoteName,
       ahead: ahead || 0,
       behind: behind || 0,
       isUpToDate: ahead === 0 && behind === 0
@@ -1342,17 +1121,12 @@ router.post('/fetch', async (req, res) => {
     // Get current branch and its upstream remote
     const branch = await getCurrentBranchName(projectPath);
 
-    let remoteName = 'origin'; // fallback
-    try {
-      const { stdout } = await spawnAsync('git', ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`], { cwd: projectPath });
-      remoteName = stdout.trim().split('/')[0]; // Extract remote name
-    } catch (error) {
-      // No upstream, try to fetch from origin anyway
-      console.log('No upstream configured, using origin as fallback');
-    }
+    // Without an upstream, try to fetch from origin anyway
+    const upstream = await readUpstream(runGit, projectPath, branch);
+    const remoteName = upstream?.remoteName ?? 'origin';
 
     validateRemoteName(remoteName);
-    const { stdout } = await spawnAsync('git', ['fetch', remoteName], { cwd: projectPath });
+    const { stdout } = await userGit(['fetch', '--', remoteName], { cwd: projectPath });
 
     res.json({ success: true, output: stdout || 'Fetch completed successfully', remoteName });
   } catch (error) {
@@ -1383,21 +1157,14 @@ router.post('/pull', async (req, res) => {
     // Get current branch and its upstream remote
     const branch = await getCurrentBranchName(projectPath);
 
-    let remoteName = 'origin'; // fallback
-    let remoteBranch = branch; // fallback
-    try {
-      const { stdout } = await spawnAsync('git', ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`], { cwd: projectPath });
-      const tracking = stdout.trim();
-      remoteName = tracking.split('/')[0]; // Extract remote name
-      remoteBranch = tracking.split('/').slice(1).join('/'); // Extract branch name
-    } catch (error) {
-      // No upstream, use fallback
-      console.log('No upstream configured, using origin/branch as fallback');
-    }
+    // Without an upstream, fall back to the branch of the same name on origin
+    const upstream = await readUpstream(runGit, projectPath, branch);
+    const remoteName = upstream?.remoteName ?? 'origin';
+    const remoteBranch = upstream ? upstream.remoteRef.replace(/^refs\/heads\//, '') : branch;
 
     validateRemoteName(remoteName);
     validateBranchName(remoteBranch);
-    const { stdout } = await spawnAsync('git', ['pull', remoteName, remoteBranch], { cwd: projectPath });
+    const { stdout } = await userGit(['pull', '--', remoteName, `refs/heads/${remoteBranch}`], { cwd: projectPath });
 
     res.json({
       success: true,
@@ -1451,21 +1218,14 @@ router.post('/push', async (req, res) => {
     // Get current branch and its upstream remote
     const branch = await getCurrentBranchName(projectPath);
 
-    let remoteName = 'origin'; // fallback
-    let remoteBranch = branch; // fallback
-    try {
-      const { stdout } = await spawnAsync('git', ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`], { cwd: projectPath });
-      const tracking = stdout.trim();
-      remoteName = tracking.split('/')[0]; // Extract remote name
-      remoteBranch = tracking.split('/').slice(1).join('/'); // Extract branch name
-    } catch (error) {
-      // No upstream, use fallback
-      console.log('No upstream configured, using origin/branch as fallback');
-    }
+    // Without an upstream, fall back to the branch of the same name on origin
+    const upstream = await readUpstream(runGit, projectPath, branch);
+    const remoteName = upstream?.remoteName ?? 'origin';
+    const remoteBranch = upstream ? upstream.remoteRef.replace(/^refs\/heads\//, '') : branch;
 
     validateRemoteName(remoteName);
     validateBranchName(remoteBranch);
-    const { stdout } = await spawnAsync('git', ['push', remoteName, remoteBranch], { cwd: projectPath });
+    const { stdout } = await userGit(['push', '--', remoteName, `refs/heads/${remoteBranch}:refs/heads/${remoteBranch}`], { cwd: projectPath });
 
     res.json({
       success: true,
@@ -1534,7 +1294,7 @@ router.post('/publish', async (req, res) => {
     // Check if remote exists
     let remoteName = 'origin';
     try {
-      const { stdout } = await spawnAsync('git', ['remote'], { cwd: projectPath });
+      const { stdout } = await readGit(['remote'], { cwd: projectPath });
       const remotes = stdout.trim().split('\n').filter(r => r.trim());
       if (remotes.length === 0) {
         return res.status(400).json({
@@ -1550,7 +1310,7 @@ router.post('/publish', async (req, res) => {
 
     // Publish the branch (set upstream and push)
     validateRemoteName(remoteName);
-    const { stdout } = await spawnAsync('git', ['push', '--set-upstream', remoteName, branch], { cwd: projectPath });
+    const { stdout } = await userGit(['push', '--set-upstream', '--', remoteName, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: projectPath });
     
     res.json({ 
       success: true, 
@@ -1600,25 +1360,17 @@ router.post('/discard', async (req, res) => {
     const {
       repositoryRootPath,
       repositoryRelativeFilePath,
-    } = await resolveRepositoryFilePath(projectPath, file);
+      status,
+    } = await resolveExactRepositoryFilePath(projectPath, file);
 
-    // Check file status to determine correct discard command
-    const { stdout: statusOutput } = await spawnAsync(
-      'git',
-      ['status', '--porcelain', '--', repositoryRelativeFilePath],
-      { cwd: repositoryRootPath },
-    );
-
-    if (!statusOutput.trim()) {
+    if (!status) {
       return res.status(400).json({ error: 'No changes to discard for this file' });
     }
-
-    const status = statusOutput.substring(0, 2);
 
     if (status === '??') {
       // Untracked file or directory - delete it
       const filePath = path.join(repositoryRootPath, repositoryRelativeFilePath);
-      const stats = await fs.stat(filePath);
+      const stats = await fs.lstat(filePath);
 
       if (stats.isDirectory()) {
         await fs.rm(filePath, { recursive: true, force: true });
@@ -1627,10 +1379,10 @@ router.post('/discard', async (req, res) => {
       }
     } else if (status.includes('M') || status.includes('D')) {
       // Modified or deleted file - restore from HEAD
-      await spawnAsync('git', ['restore', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+      await userGit(['restore', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
     } else if (status.includes('A')) {
       // Added file - unstage it
-      await spawnAsync('git', ['reset', 'HEAD', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
+      await userGit(['reset', 'HEAD', '--', repositoryRelativeFilePath], { cwd: repositoryRootPath });
     }
     
     res.json({ success: true, message: `Changes discarded for ${repositoryRelativeFilePath}` });
@@ -1654,28 +1406,20 @@ router.post('/delete-untracked', async (req, res) => {
     const {
       repositoryRootPath,
       repositoryRelativeFilePath,
-    } = await resolveRepositoryFilePath(projectPath, file);
+      status,
+    } = await resolveExactRepositoryFilePath(projectPath, file);
 
-    // Check if file is actually untracked
-    const { stdout: statusOutput } = await spawnAsync(
-      'git',
-      ['status', '--porcelain', '--', repositoryRelativeFilePath],
-      { cwd: repositoryRootPath },
-    );
-    
-    if (!statusOutput.trim()) {
+    if (!status) {
       return res.status(400).json({ error: 'File is not untracked or does not exist' });
     }
 
-    const status = statusOutput.substring(0, 2);
-    
     if (status !== '??') {
       return res.status(400).json({ error: 'File is not untracked. Use discard for tracked files.' });
     }
 
     // Delete the untracked file or directory
     const filePath = path.join(repositoryRootPath, repositoryRelativeFilePath);
-    const stats = await fs.stat(filePath);
+    const stats = await fs.lstat(filePath);
 
     if (stats.isDirectory()) {
       // Use rm with recursive option for directories

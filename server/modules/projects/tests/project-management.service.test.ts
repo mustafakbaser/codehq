@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createProject } from '@/modules/projects/services/project-management.service.js';
+import type { ProjectRepositoryRow } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
-const projectRow = {
+const projectRow: ProjectRepositoryRow = {
   project_id: 'project-1',
   project_path: '/workspace/my-project',
   custom_project_name: 'my-project',
   isStarred: 0,
   isArchived: 0,
+  settings_trust: 'undecided',
 };
 
 test('createProject throws when project path is missing', async () => {

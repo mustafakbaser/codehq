@@ -84,7 +84,9 @@
     "needsInput": "{{agent}} braucht Ihre Eingabe",
     "dismiss": "Ablehnen",
     "alwaysAllow": "Immer erlauben",
-    "alwaysAllowCovers": "„Immer erlauben“ gilt für"
+    "alwaysAllowCovers": "„Immer erlauben“ gilt für",
+    "toolInput": "Tool-Eingabe",
+    "cannotRemember": "Dieser Befehl kann nur einmalig erlaubt werden. Eine gespeicherte Regel gilt für einen einzelnen einfachen Befehl."
   },
   "permissions": {
     "grant": "Berechtigung für {{tool}} erteilen",
@@ -105,6 +107,18 @@
   "usageLimit": {
     "resetAt": "Claude-Nutzungslimit erreicht. Dein Limit wird um **{{time}} {{timezone}}** zurückgesetzt - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Fragt hier nach, bevor Befehle ausgeführt oder Dateien geändert werden, die Ihre Regeln nicht bereits erlauben."
+    },
+    "opencode": {
+      "default": "Fragt hier nach, bevor Befehle ausgeführt oder Dateien geändert werden, die Ihre Regeln nicht bereits erlauben."
+    },
+    "cursor": {
+      "default": "Die CLI-Einstellungen von Cursor entscheiden, welche Befehle ausgeführt werden; eine Genehmigung kann hier nicht angefragt werden.",
+      "plan": "Läuft ohne das Überspringen von Berechtigungen. Die CLI-Einstellungen von Cursor entscheiden, welche Befehle ausgeführt werden."
+    }
+  },
   "codex": {
     "permissionMode": "Berechtigungsmodus",
     "modes": {
@@ -115,7 +129,7 @@
       "plan": "Planungsmodus"
     },
     "descriptions": {
-      "default": "Nur vertrauenswürdige Befehle (ls, cat, grep, git status usw.) werden automatisch ausgeführt. Andere Befehle werden übersprungen. Kann in den Arbeitsbereich schreiben.",
+      "default": "Führt Befehle in der Workspace-Sandbox aus. Codex entscheidet, wann eine Genehmigung nötig ist; Anfragen können in dieser nicht interaktiven Integration nicht genehmigt werden.",
       "auto": "Ein Klassifikator-Modell entscheidet bei jedem Tool-Aufruf, ob er genehmigt oder abgelehnt wird. Ohne Eingreifen, aber sicherer als das Umgehen der Berechtigungen – Ablehnungen kommen weiterhin vor.",
       "acceptEdits": "Alle Befehle werden automatisch innerhalb des Arbeitsbereichs ausgeführt. Vollautomatischer Modus mit isolierter Ausführung.",
       "bypassPermissions": "Vollständiger Systemzugriff ohne Einschränkungen. Alle Befehle werden automatisch mit vollem Festplatten- und Netzwerkzugriff ausgeführt. Mit Vorsicht verwenden.",

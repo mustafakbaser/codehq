@@ -97,7 +97,9 @@
     "needsInput": "{{agent}} girdinizi bekliyor",
     "dismiss": "Reddet",
     "alwaysAllow": "Her zaman izin ver",
-    "alwaysAllowCovers": "\"Her zaman izin ver\" kapsamı"
+    "alwaysAllowCovers": "\"Her zaman izin ver\" kapsamı",
+    "toolInput": "Araç girdisi",
+    "cannotRemember": "Bu komuta yalnızca bir kez izin verilebilir. Kaydedilen kural tek bir basit komutu kapsar."
   },
   "mcpElicitation": {
     "asks": "{{server}} sizden bilgi istiyor",
@@ -141,6 +143,18 @@
   "usageLimit": {
     "resetAt": "Claude kullanım limitin doldu. Limitin **{{time}} {{timezone}}** — {{date}} tarihinde sıfırlanacak"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Kurallarınızın henüz izin vermediği komutları çalıştırmadan veya dosyaları değiştirmeden önce burada sorar."
+    },
+    "opencode": {
+      "default": "Kurallarınızın henüz izin vermediği komutları çalıştırmadan veya dosyaları değiştirmeden önce burada sorar."
+    },
+    "cursor": {
+      "default": "Hangi komutların çalışacağına Cursor CLI ayarları karar verir; burada onay isteyemez.",
+      "plan": "İzinleri atlamadan çalışır. Hangi komutların çalışacağına Cursor CLI ayarları karar verir."
+    }
+  },
   "codex": {
     "permissionMode": "İzin Modu",
     "modes": {
@@ -151,7 +165,7 @@
       "plan": "Plan Modu"
     },
     "descriptions": {
-      "default": "Sadece güvenilir komutlar (ls, cat, grep, git status, vb.) otomatik çalışır. Diğer komutlar atlanır. Çalışma alanına yazabilir.",
+      "default": "Komutları çalışma alanı korumalı ortamında çalıştırır. Onay gerektiğine Codex karar verir; bu etkileşimsiz entegrasyonda istekler onaylanamaz.",
       "auto": "Bir model sınıflandırıcı her araç çağrısında onaylamaya veya reddetmeye karar verir. Müdahale gerektirmez ama İzinleri Atla'dan daha güvenlidir; reddetmeler yine de olur.",
       "acceptEdits": "Tüm komutlar çalışma alanı içinde otomatik çalışır. Sandbox'lu çalıştırma ile tam otomatik mod.",
       "bypassPermissions": "Kısıtlama olmadan tam sistem erişimi. Tüm komutlar tam disk ve ağ erişimiyle otomatik çalışır. Dikkatli kullan.",

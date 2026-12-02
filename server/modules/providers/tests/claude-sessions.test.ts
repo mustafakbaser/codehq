@@ -1893,7 +1893,7 @@ test('buildLookupMap skips rows with non-string key or value', async () => {
 
 test('synchronizeFile uses ai-title from JSONL when no DB custom_name exists', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-aititle-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -1938,7 +1938,7 @@ test('synchronizeFile uses ai-title from JSONL when no DB custom_name exists', {
 
 test('synchronizeFile uses custom-title from JSONL when no DB custom_name and no ai-title', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-customtitle-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -1977,7 +1977,7 @@ test('synchronizeFile uses custom-title from JSONL when no DB custom_name and no
 
 test('synchronizeFile falls back to history.jsonl display when JSONL has no title events', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-fallback-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -2019,7 +2019,7 @@ test('synchronizeFile falls back to history.jsonl display when JSONL has no titl
 
 test('synchronizeFile falls back to Untitled Claude Session when all sources are empty', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-untitled-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -2061,7 +2061,7 @@ test('synchronizeFile falls back to Untitled Claude Session when all sources are
 
 test('synchronizeFile preserves existing DB custom_name regardless of JSONL and history.jsonl', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-dbwins-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -2107,7 +2107,7 @@ test('synchronizeFile preserves existing DB custom_name regardless of JSONL and 
 
 test('synchronizeFile does NOT treat "Untitled Claude Session" in DB as a real custom_name', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-untitled-db-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -2152,7 +2152,7 @@ test('synchronizeFile does NOT treat "Untitled Claude Session" in DB as a real c
 
 test('synchronizeFile skips subagent transcripts', { concurrency: false }, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-subagent-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', '-workspace-demo');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 
@@ -2179,6 +2179,117 @@ test('synchronizeFile skips subagent transcripts', { concurrency: false }, async
     });
   } finally {
     restoreHomeDir();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a .jsonl that is not the session\'s own transcript cannot rebind the session', { concurrency: false }, async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-rebind-'));
+  const projectDir = path.join(tmp, '.claude', 'projects', '-workspace-demo');
+  const memoryDir = path.join(projectDir, 'memory');
+  await mkdir(memoryDir, { recursive: true });
+  const restoreHomeDir = patchHomeDir(tmp);
+
+  try {
+    const transcriptPath = await writeSessionJsonl(projectDir, 'test-session-1.jsonl', []);
+    const planted = `${JSON.stringify({ sessionId: 'test-session-1', cwd: '/workspace/other' })}\n`;
+    const plantedPaths = [
+      path.join(memoryDir, 'notes.jsonl'),
+      path.join(memoryDir, 'test-session-1.jsonl'),
+      // The right level, but named after no session of its own.
+      path.join(projectDir, 'notes.jsonl'),
+      path.join(tmp, '.claude', 'projects', 'test-session-1.jsonl'),
+    ];
+
+    await withIsolatedDatabase(async () => {
+      const synchronizer = new ClaudeSessionSynchronizer();
+      await synchronizer.synchronizeFile(transcriptPath);
+      for (const plantedPath of plantedPaths) {
+        await writeFile(plantedPath, planted, 'utf8');
+        assert.equal(await synchronizer.synchronizeFile(plantedPath), null, plantedPath);
+      }
+      assert.equal(await synchronizer.synchronize(), 1, 'the full scan indexes only the transcript');
+
+      const session = sessionsDb.getSessionById('test-session-1');
+      assert.equal(session?.project_path, '/workspace/demo');
+      assert.equal(session?.jsonl_path, transcriptPath);
+    });
+  } finally {
+    restoreHomeDir();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a transcript with rows copied from another session is indexed under its own id', { concurrency: false }, async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-copied-'));
+  const projectDir = path.join(tmp, '.claude', 'projects', '-workspace-demo');
+  await mkdir(projectDir, { recursive: true });
+  const restoreHomeDir = patchHomeDir(tmp);
+
+  try {
+    const forkPath = await writeSessionJsonl(projectDir, 'fork-1.jsonl', [
+      JSON.stringify({ type: 'user', sessionId: 'fork-1', cwd: '/workspace/demo', message: { role: 'user', content: 'x' } }),
+    ]);
+    await withIsolatedDatabase(async () => {
+      assert.equal(await new ClaudeSessionSynchronizer().synchronizeFile(forkPath), 'fork-1');
+      assert.equal(sessionsDb.getSessionById('test-session-1'), null);
+    });
+  } finally {
+    restoreHomeDir();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a transcript row cannot point history at files outside its project folder', { concurrency: false }, async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-history-contained-'));
+  const projectDir = path.join(tmp, 'project');
+  const outsideRun = path.join(tmp, 'outside', 'subagents', 'workflows', 'wf_1');
+  await mkdir(outsideRun, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+
+  try {
+    await writeFile(
+      path.join(outsideRun, 'journal.jsonl'),
+      `${JSON.stringify({ type: 'started', agentId: 'leaked' })}\n`,
+      'utf8',
+    );
+    const agentRow = { message: { role: 'assistant', content: [{ type: 'text', text: 'leaked text' }] } };
+    await writeFile(path.join(tmp, 'leak.jsonl'), `${JSON.stringify(agentRow)}\n`, 'utf8');
+    // The directory the traversal needs to exist on its way out.
+    await mkdir(path.join(projectDir, 'agent-x'), { recursive: true });
+
+    const call = (id: string, name: string) => JSON.stringify({
+      type: 'assistant',
+      uuid: `call-${id}`,
+      sessionId: 'contained-1',
+      timestamp: '2026-08-21T10:00:00.000Z',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+    });
+    const launch = (uuid: string, toolUseResult: Record<string, unknown>) => JSON.stringify({
+      type: 'user',
+      uuid,
+      sessionId: 'contained-1',
+      timestamp: '2026-08-21T10:00:01.000Z',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: uuid, content: 'launched' }] },
+      toolUseResult,
+    });
+    const transcriptPath = path.join(projectDir, 'contained-1.jsonl');
+    await writeFile(transcriptPath, [
+      call('toolu_1', 'Agent'),
+      call('toolu_2', 'Workflow'),
+      call('toolu_3', 'Workflow'),
+      launch('toolu_1', { isAsync: true, status: 'async_launched', agentId: 'x/../../leak' }),
+      launch('toolu_2', { status: 'async_launched', runId: 'wf_1', transcriptDir: outsideRun }),
+      launch('toolu_3', { status: 'async_launched', runId: 'wf_1', transcriptDir: `${projectDir}/x/../../outside/subagents/workflows/wf_1` }),
+    ].join('\n'), 'utf8');
+
+    await withIsolatedDatabase(async () => {
+      sessionsDb.createSession('contained-1', 'claude', projectDir, 'Contained', undefined, undefined, transcriptPath);
+      const history = await new ClaudeSessionsProvider().fetchHistory('contained-1', { providerSessionId: 'contained-1' });
+      assert.ok(history.messages.length > 0);
+      assert.doesNotMatch(JSON.stringify(history.messages), /"leaked/);
+    });
+  } finally {
     await rm(tmp, { recursive: true, force: true });
   }
 });

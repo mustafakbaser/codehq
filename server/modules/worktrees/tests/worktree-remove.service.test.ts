@@ -96,7 +96,7 @@ test('removeWorktree removes a clean worktree and deletes its branch', async () 
 
   const branchDeleteCall = calls.find((call) => call.args[0] === 'branch' && call.args[1] === '-D');
   assert.ok(branchDeleteCall, 'expected the branch to be deleted');
-  assert.equal(branchDeleteCall.args[2], 'feature/login');
+  assert.deepEqual(branchDeleteCall.args, ['branch', '-D', '--', 'feature/login']);
 });
 
 test('removeWorktree rejects a dirty worktree unless forced', async () => {
@@ -170,6 +170,7 @@ test('removeWorktree archives an active project linked to the removed path', asy
     custom_project_name: 'repo · feature/login',
     isStarred: 0,
     isArchived: 0,
+    settings_trust: 'undecided',
   };
   const { archivedProjectIds, dependencies } = createDependencies(runner, linkedProject);
 
@@ -194,6 +195,7 @@ test('removeWorktree reports archival failure after successful Git removal', asy
     custom_project_name: 'feature/login',
     isStarred: 0,
     isArchived: 0,
+    settings_trust: 'undecided',
   };
   const { dependencies } = createDependencies(runner, linkedProject, new Error('archive failed'));
 

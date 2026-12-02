@@ -97,7 +97,9 @@
     "needsInput": "{{agent}} needs your input",
     "dismiss": "Dismiss",
     "alwaysAllow": "Always allow",
-    "alwaysAllowCovers": "Always allow covers"
+    "alwaysAllowCovers": "Always allow covers",
+    "toolInput": "Tool input",
+    "cannotRemember": "This command can only be allowed once. A saved rule covers a single plain command."
   },
   "mcpElicitation": {
     "asks": "{{server}} asks for your input",
@@ -141,6 +143,18 @@
   "usageLimit": {
     "resetAt": "Claude usage limit reached. Your limit will reset at **{{time}} {{timezone}}** - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Asks here before running commands or changing files that your rules do not already allow."
+    },
+    "opencode": {
+      "default": "Asks here before running commands or changing files that your rules do not already allow."
+    },
+    "cursor": {
+      "default": "Cursor's own CLI settings decide which commands run; it cannot ask for approval here.",
+      "plan": "Runs without skip permissions. Cursor's own CLI settings decide which commands run."
+    }
+  },
   "codex": {
     "permissionMode": "Permission Mode",
     "modes": {
@@ -151,7 +165,7 @@
       "plan": "Plan Mode"
     },
     "descriptions": {
-      "default": "Only trusted commands (ls, cat, grep, git status, etc.) run automatically. Other commands are skipped. Can write to workspace.",
+      "default": "Runs commands within the workspace sandbox. Codex decides when approval is needed; requests cannot be approved in this non-interactive integration.",
       "auto": "A model classifier decides per tool call whether to approve or deny. Hands-off, but safer than Bypass — denials still happen.",
       "acceptEdits": "All commands run automatically within the workspace. Full auto mode with sandboxed execution.",
       "bypassPermissions": "Full system access with no restrictions. All commands run automatically with full disk and network access. Use with caution.",

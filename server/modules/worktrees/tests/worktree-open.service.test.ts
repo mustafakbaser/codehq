@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { openWorktreeAsProject } from '@/modules/worktrees/services/worktree-open.service.js';
-import type { GitCommandResult, ProjectRepositoryRow } from '@/shared/types.js';
+import type { GitCommandResult, ProjectRepositoryRow, ProjectSettingsTrust } from '@/shared/types.js';
 import { normalizeProjectPath } from '@/shared/utils.js';
 
 const MAIN_PATH = normalizeProjectPath('/home/user/repo');
@@ -35,6 +35,7 @@ function createProjectRow(isArchived = false): ProjectRepositoryRow {
     custom_project_name: 'repo · feature/login',
     isStarred: 0,
     isArchived: isArchived ? 1 : 0,
+    settings_trust: 'undecided',
   };
 }
 
@@ -52,6 +53,9 @@ test('openWorktreeAsProject returns an already-active linked project', async () 
         createProject: async () => {
           createCalls += 1;
           return { outcome: 'created' as const, project: { projectId: 'unexpected' } };
+        },
+        trustProjectSettings: () => {
+          throw new Error('trust should not be granted here');
         },
         restoreProject: () => {
           restoreCalls += 1;
@@ -80,6 +84,9 @@ test('openWorktreeAsProject restores an archived linked project', async () => {
           outcome: 'created' as const,
           project: { projectId: 'unexpected' },
         }),
+        trustProjectSettings: () => {
+          throw new Error('trust should not be granted here');
+        },
         restoreProject: (projectId) => {
           restoredProjectIds.push(projectId);
           projectRow.isArchived = 0;
@@ -107,6 +114,9 @@ test('openWorktreeAsProject registers a worktree that has no project record', as
           projectRow = createProjectRow();
           return { outcome: 'created' as const, project: { projectId: 'project-1' } };
         },
+        trustProjectSettings: () => {
+          throw new Error('trust should not be granted here');
+        },
         restoreProject: () => {
           throw new Error('restoreProject should not be called for a new project');
         },
@@ -119,4 +129,45 @@ test('openWorktreeAsProject registers a worktree that has no project record', as
     projectPath: WORKTREE_PATH,
     customName: 'repo · feature/login',
   }]);
+});
+
+const openWithTrust = async (
+  mainTrust: ProjectSettingsTrust,
+  worktreeTrust: ProjectSettingsTrust,
+  isNew = false,
+): Promise<string[]> => {
+  const trustedIds: string[] = [];
+  let worktreeRow: ProjectRepositoryRow | null = isNew
+    ? null
+    : { ...createProjectRow(), settings_trust: worktreeTrust };
+
+  await openWorktreeAsProject(
+    { projectPath: MAIN_PATH, worktreePath: WORKTREE_PATH },
+    {
+      runGit: createFakeRunner(),
+      projects: {
+        getProjectByPath: (projectPath) => (projectPath === MAIN_PATH
+          ? { ...createProjectRow(), project_id: 'main', project_path: MAIN_PATH, settings_trust: mainTrust }
+          : worktreeRow),
+        createProject: async () => {
+          worktreeRow = { ...createProjectRow(), settings_trust: worktreeTrust };
+          return { outcome: 'created' as const, project: { projectId: 'project-1' } };
+        },
+        restoreProject: () => undefined,
+        trustProjectSettings: (projectId) => { trustedIds.push(projectId); },
+      },
+    },
+  );
+  return trustedIds;
+};
+
+test('a worktree takes over the trust of the project it is opened from', async () => {
+  assert.deepEqual(await openWithTrust('trusted', 'undecided', true), ['project-1']);
+  assert.deepEqual(await openWithTrust('trusted', 'undecided'), ['project-1']);
+});
+
+test('a worktree is not trusted when its project is not, or when it was restricted itself', async () => {
+  assert.deepEqual(await openWithTrust('undecided', 'undecided', true), []);
+  assert.deepEqual(await openWithTrust('restricted', 'undecided'), []);
+  assert.deepEqual(await openWithTrust('trusted', 'restricted'), []);
 });

@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import type { IProviderMcp } from '@/shared/interfaces.js';
 import type { LLMProvider, McpScope, McpTransport, ProviderMcpServer, UpsertProviderMcpServerInput } from '@/shared/types.js';
-import { AppError } from '@/shared/utils.js';
+import { AppError, resolveContainedPath } from '@/shared/utils.js';
 
 const resolveWorkspacePath = (workspacePath?: string): string =>
   path.resolve(workspacePath ?? process.cwd());
@@ -67,7 +67,7 @@ export abstract class McpProvider implements IProviderMcp {
   }
 
   async upsertServer(input: UpsertProviderMcpServerInput): Promise<ProviderMcpServer> {
-    const scope = input.scope ?? 'project';
+    const scope = input.scope ?? this.defaultScope(input);
     this.assertScopeAndTransport(scope, input.transport);
 
     const workspacePath = resolveWorkspacePath(input.workspacePath);
@@ -109,6 +109,27 @@ export abstract class McpProvider implements IProviderMcp {
     }
 
     return { removed, provider: this.provider, name: normalizedName, scope };
+  }
+
+  /**
+   * The scope of a new server whose caller chose none. A project file is usually
+   * committed, so a server that carries values (env, headers) goes to the user's
+   * own file unless the caller named a project.
+   */
+  protected defaultScope(
+    input: Pick<UpsertProviderMcpServerInput, 'env' | 'headers' | 'workspacePath'>,
+  ): McpScope {
+    const carriesValues = [input.env, input.headers].some((values) => values && Object.keys(values).length > 0);
+    return carriesValues && !input.workspacePath ? 'user' : 'project';
+  }
+
+  /**
+   * Where a project-scope config may be written. The path belongs to the
+   * repository, which could make it a link to a file elsewhere; such a target is
+   * refused rather than overwritten with this server's settings.
+   */
+  protected resolveProjectConfigPath(workspacePath: string, relativePath: string): Promise<string> {
+    return resolveContainedPath(workspacePath, relativePath);
   }
 
   protected abstract readScopedServers(

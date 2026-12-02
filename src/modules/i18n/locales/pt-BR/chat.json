@@ -98,7 +98,9 @@
     "needsInput": "{{agent}} precisa da sua resposta",
     "dismiss": "Recusar",
     "alwaysAllow": "Sempre permitir",
-    "alwaysAllowCovers": "\"Sempre permitir\" cobre"
+    "alwaysAllowCovers": "\"Sempre permitir\" cobre",
+    "toolInput": "Entrada da ferramenta",
+    "cannotRemember": "Este comando só pode ser permitido uma vez. Uma regra salva cobre um único comando simples."
   },
   "permissions": {
     "grant": "Conceder permissão para {{tool}}",
@@ -119,6 +121,18 @@
   "usageLimit": {
     "resetAt": "Limite de uso do Claude atingido. Seu limite será reiniciado em **{{time}} {{timezone}}** - {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Pergunta aqui antes de executar comandos ou alterar arquivos que suas regras ainda não permitem."
+    },
+    "opencode": {
+      "default": "Pergunta aqui antes de executar comandos ou alterar arquivos que suas regras ainda não permitem."
+    },
+    "cursor": {
+      "default": "As configurações da CLI do Cursor decidem quais comandos são executados; não é possível pedir aprovação aqui.",
+      "plan": "Executa sem pular permissões. As configurações da CLI do Cursor decidem quais comandos são executados."
+    }
+  },
   "codex": {
     "permissionMode": "Modo de permissão",
     "modes": {
@@ -129,7 +143,7 @@
       "plan": "Modo planejamento"
     },
     "descriptions": {
-      "default": "Apenas comandos confiáveis (ls, cat, grep, git status, etc.) rodam automaticamente. Outros comandos são ignorados. Pode gravar no espaço de trabalho.",
+      "default": "Executa comandos dentro do sandbox do espaço de trabalho. O Codex decide quando a aprovação é necessária; solicitações não podem ser aprovadas nesta integração não interativa.",
       "auto": "Um classificador do modelo decide por chamada de tool se aprova ou nega. Sem intervenção, mas mais seguro que Ignorar — negações ainda ocorrem.",
       "acceptEdits": "Todos os comandos executam automaticamente dentro do espaço de trabalho. Modo totalmente automático com execução em sandbox.",
       "bypassPermissions": "Acesso total ao sistema sem restrições. Todos os comandos executam automaticamente com acesso total a disco e rede. Use com cautela.",

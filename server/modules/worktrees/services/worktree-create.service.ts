@@ -9,6 +9,7 @@ import type {
 import { AppError, normalizeProjectPath } from '@/shared/utils.js';
 import {
   listWorktreePorcelainEntries,
+  localBranchExists,
   validateWorktreeBranchName,
 } from '@/modules/worktrees/services/worktree-git.service.js';
 
@@ -75,27 +76,27 @@ export async function createWorktree(
     });
   }
 
-  const { stdout: branchListOutput } = await runGit(
-    ['branch', '--list', branch, '--format=%(refname:short)'],
-    repositoryRoot,
-  );
-  const branchExists = branchListOutput
-    .split('\n')
-    .some((line) => line.trim() === branch);
+  const branchExists = await localBranchExists(repositoryRoot, branch, runGit);
 
   if (branchExists) {
     await runGit(['worktree', 'add', worktreePath, branch], repositoryRoot);
   } else {
-    const baseBranch = input.baseBranch?.trim() || entries[0].branch;
-    if (!baseBranch) {
+    const requestedBase = input.baseBranch?.trim() || entries[0].branch;
+    if (!requestedBase) {
       throw new AppError('Cannot determine a base branch (main worktree is detached)', {
         code: 'WORKTREE_BASE_BRANCH_UNKNOWN',
         statusCode: 400,
       });
     }
 
+    // A short name that is also a tag would start the branch at the tag.
+    const baseBranch = validateWorktreeBranchName(requestedBase);
+    const startPoint = await localBranchExists(repositoryRoot, baseBranch, runGit)
+      ? `refs/heads/${baseBranch}`
+      : baseBranch;
+
     await runGit(
-      ['worktree', 'add', worktreePath, '-b', branch, validateWorktreeBranchName(baseBranch)],
+      ['worktree', 'add', worktreePath, '-b', branch, startPoint],
       repositoryRoot,
     );
   }

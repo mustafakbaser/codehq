@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { AppError } from '@/shared/utils.js';
+
 import { createSettingsService } from '../settings.service.js';
 
 type Dependencies = Parameters<typeof createSettingsService>[0];
@@ -15,7 +17,7 @@ function dependencies(overrides: Partial<Dependencies> = {}): Dependencies {
       createEnabledEvent: () => ({}),
       notifyUser: () => undefined,
     },
-    pushSubscriptions: { save: () => undefined, remove: () => undefined },
+    pushSubscriptions: { isAllowedEndpoint: () => true, save: () => undefined, remove: () => undefined },
     getVapidPublicKey: () => null,
     ...overrides,
   };
@@ -35,6 +37,7 @@ test('subscribeToPush persists the subscription and enables Web Push', () => {
   const operations: string[] = [];
   const service = createSettingsService(dependencies({
     pushSubscriptions: {
+      isAllowedEndpoint: () => true,
       save: (_id, endpoint) => operations.push(`save:${endpoint}`),
       remove: () => undefined,
     },
@@ -51,4 +54,17 @@ test('subscribeToPush persists the subscription and enables Web Push', () => {
     keys: { p256dh: 'key', auth: 'auth' },
   });
   assert.deepEqual(operations, ['save:https://push.example.test', 'preferences', 'notify']);
+});
+
+test('subscribeToPush refuses an endpoint the server would not send to', () => {
+  let saved = 0;
+  const service = createSettingsService(dependencies({
+    pushSubscriptions: { isAllowedEndpoint: () => false, save: () => { saved += 1; }, remove: () => undefined },
+  }));
+
+  assert.throws(
+    () => service.subscribeToPush(1, { endpoint: 'https://169.254.169.254/', keys: { p256dh: 'key', auth: 'auth' } }),
+    (error: unknown) => error instanceof AppError && error.code === 'PUSH_ENDPOINT_NOT_ALLOWED',
+  );
+  assert.equal(saved, 0);
 });

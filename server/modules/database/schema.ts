@@ -92,7 +92,11 @@ CREATE TABLE IF NOT EXISTS projects (
     project_path TEXT NOT NULL UNIQUE,
     custom_project_name TEXT DEFAULT NULL,
     isStarred BOOLEAN DEFAULT 0,
-    isArchived BOOLEAN DEFAULT 0
+    isArchived BOOLEAN DEFAULT 0,
+    -- Whether the project's own Claude settings (hooks, MCP servers, CLAUDE.md)
+    -- may be loaded. Only 'trusted' loads them.
+    settings_trust TEXT NOT NULL DEFAULT 'undecided'
+        CHECK (settings_trust IN ('undecided', 'trusted', 'restricted'))
 );
 `;
 
@@ -290,6 +294,15 @@ CREATE TABLE IF NOT EXISTS session_reads (
     PRIMARY KEY (user_id, session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_session_reads_session ON session_reads(session_id);
+`;
+
+/** Sign-in tokens that were logged out before they expired, by SHA-256 of the token. */
+export const REVOKED_TOKENS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    token_hash TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);
 `;
 
 export const INIT_SCHEMA_SQL = `

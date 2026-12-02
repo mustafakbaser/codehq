@@ -32,7 +32,7 @@ sbx secret set -g anthropic
 npx @cloudcli-ai/cloudcli@latest sandbox ~/my-project
 ```
 
-Open **http://localhost:3001**. Set a password on first visit. Start building.
+Open **http://localhost:3001**. Set a password of at least 12 characters on first visit. Start building.
 
 ### Using a different agent
 
@@ -147,7 +147,6 @@ The web UI itself doesn't need a policy — access it via `sbx ports`.
 
 - [CloudCLI Cloud](https://cloudcli.ai) — fully managed, no setup required
 - [Documentation](https://cloudcli.ai/docs) — full configuration guide
-- [Discord](https://discord.gg/buxwujPNRE) — community support
 - [GitHub](https://github.com/siteboon/claudecodeui) — source code and issues
 
 ## License

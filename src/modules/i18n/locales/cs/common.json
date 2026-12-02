@@ -304,7 +304,6 @@
     "viewFullRelease": "Zobrazit celé vydání",
     "updateProgress": "Průběh aktualizace:",
     "manualUpgrade": "Ruční aktualizace:",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "Nebo klikněte na „Aktualizovat nyní“ a aktualizace proběhne automaticky.",
     "updateCompleted": "Aktualizace dokončena.",
     "restartServer": "Restartujte prosím server, aby se změny projevily.",
@@ -470,5 +469,35 @@
     "taskRowNotLoaded": "Spuštěno dříve v této konverzaci; kliknutím načtete",
     "taskOfAgent": "Spuštěno jedním z agentů této relace"
   },
-  "cancel": "Zrušit"
+  "cancel": "Zrušit",
+  "projectTrust": {
+    "title": "Důvěřovat vlastnímu nastavení Claude v tomto projektu?",
+    "description": "Může na tomto počítači samo spouštět příkazy a servery MCP, schvalovat nástroje a měnit, kam míří požadavky. Důvěřujte mu, jen pokud víte, kdo ho napsal. Bez důvěry zde Claude pracuje pouze s vaším nastavením. Platí pro běhy Claude spuštěné od této chvíle a pro pozdější změny těchto souborů.",
+    "state": {
+      "undecided": "Zatím nerozhodnuto. Nastavení je vypnuté.",
+      "trusted": "Důvěryhodný. Claude nastavení načítá.",
+      "restricted": "Nedůvěryhodný. Nastavení je vypnuté."
+    },
+    "contents": "Obsah projektu",
+    "empty": "Tato složka teď žádné nastavení Claude neobsahuje.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Nastavení s příkazem",
+      "mcp": "Server MCP",
+      "env": "Proměnná prostředí",
+      "permission": "Povoleno bez dotazu"
+    },
+    "files": "Soubory, které by Claude načetl",
+    "incomplete": "Složka obsahuje víc, než je zde uvedeno, nebo něco, co nešlo přečíst.",
+    "errors": {
+      "load": "Nastavení projektu se nepodařilo přečíst. Zůstává vypnuté.",
+      "save": "Rozhodnutí se nepodařilo uložit. Zkuste to znovu."
+    },
+    "continueWithout": "Pokračovat bez něj",
+    "trust": "Důvěřovat tomuto projektu",
+    "stopTrusting": "Přestat důvěřovat",
+    "notice": "Claude běží bez vlastního nastavení tohoto projektu.",
+    "review": "Zkontrolovat",
+    "menu": "Důvěra v projekt"
+  }
 }

@@ -1,15 +1,16 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs';
+import fs, { constants as fsConstants } from 'node:fs';
 import {
   access,
   lstat,
   mkdir,
-  readFile,
+  open,
   readdir,
   readlink,
   realpath,
+  rename,
+  rm,
   stat,
-  writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,6 +195,320 @@ export function errorMessage(error: unknown): string {
   }
   return String(error ?? 'The side question failed for an unknown reason.');
 }
+
+// ---------------------------
+//----------------- CONTAINED FILESYSTEM ACCESS UTILITIES ------------
+/**
+ * Reports whether `target` is `root` itself or lies below it.
+ *
+ * The comparison is lexical, so callers that cross a trust boundary must pass
+ * paths that were already resolved with `realpath`. `path.relative` is used
+ * rather than a string prefix so `/work/app-old` is not inside `/work/app`.
+ */
+export function isPathInside(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === ''
+    || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/**
+ * Resolves the real location of `target` and proves that it is under `root`.
+ *
+ * Every directory on the way is resolved through its symlinks, and the deepest
+ * ancestor that exists decides where a path that does not exist yet would be
+ * created. A dangling link is refused, because writing through it creates a
+ * file wherever it points. The result is the real path, so use it, and not the
+ * caller's input, for the operation that follows.
+ *
+ * `leaf` selects what the last component may be:
+ * - `'follow'` (default): a link is resolved and its target must be under the
+ *   root. Use it for reading and writing contents.
+ * - `'entry'`: the directory entry itself is the subject and its link is not
+ *   resolved. Use it for rename and delete, which act on the link.
+ *
+ * Throws an `AppError` with status 403 (`PATH_OUTSIDE_ROOT`) when the path
+ * leaves the root.
+ */
+export async function resolveContainedPath(
+  root: string,
+  target: string,
+  options: { leaf?: 'follow' | 'entry' } = {},
+): Promise<string> {
+  const outside = () => new AppError('Path must be under the project root', {
+    code: 'PATH_OUTSIDE_ROOT',
+    statusCode: 403,
+  });
+
+  const realRoot = await realpath(root);
+  const absoluteTarget = path.resolve(root, target);
+  // Both spellings of the root are accepted: callers hold the registered path,
+  // which may itself contain a link, or a path returned by an earlier call.
+  const insideLexically = isPathInside(path.resolve(root), absoluteTarget)
+    || isPathInside(realRoot, absoluteTarget);
+  if (!insideLexically || absoluteTarget.includes('\0')) {
+    throw outside();
+  }
+
+  const missingSegments: string[] = [];
+  let ancestor = absoluteTarget;
+  if (options.leaf === 'entry') {
+    if (absoluteTarget === path.resolve(root) || absoluteTarget === realRoot) {
+      return realRoot;
+    }
+    missingSegments.unshift(path.basename(ancestor));
+    ancestor = path.dirname(ancestor);
+  }
+
+  for (;;) {
+    try {
+      await lstat(ancestor);
+      break;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const parent = path.dirname(ancestor);
+      if (code !== 'ENOENT' || parent === ancestor) {
+        throw error;
+      }
+      missingSegments.unshift(path.basename(ancestor));
+      ancestor = parent;
+    }
+  }
+
+  let realAncestor: string;
+  try {
+    realAncestor = await realpath(ancestor);
+  } catch (error) {
+    // The entry exists (lstat succeeded) but does not resolve: a dangling or
+    // looping link.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ELOOP') {
+      throw outside();
+    }
+    throw error;
+  }
+
+  const resolvedTarget = path.join(realAncestor, ...missingSegments);
+  if (!isPathInside(realRoot, resolvedTarget)) {
+    throw outside();
+  }
+  return resolvedTarget;
+}
+
+/**
+ * Reads a file whose path or content another party controls.
+ *
+ * The file is opened without blocking and must be a regular file, so a FIFO or
+ * a device (reached directly or through a link) cannot hold a thread of the
+ * filesystem pool. The size is limited on the open handle and again while
+ * reading, so a file that grows, or one such as `/proc` entries that reports
+ * size 0, stays bounded.
+ *
+ * Throws an `AppError` with code `NOT_REGULAR_FILE` (422) or `FILE_TOO_LARGE`
+ * (413); filesystem errors keep their own `code`.
+ */
+export async function readRegularFile(filePath: string, maxBytes: number): Promise<Buffer> {
+  const handle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw new AppError('Not a regular file', { code: 'NOT_REGULAR_FILE', statusCode: 422 });
+    }
+    const tooLarge = () => new AppError('File is too large', { code: 'FILE_TOO_LARGE', statusCode: 413 });
+    if (info.size > maxBytes) {
+      throw tooLarge();
+    }
+
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(64 * 1024);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) {
+        return Buffer.concat(chunks, total);
+      }
+      total += bytesRead;
+      if (total > maxBytes) {
+        throw tooLarge();
+      }
+      chunks.push(chunk.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Writes `content` to a path returned by `resolveContainedPath`.
+ *
+ * The last component is opened without following links, so a link swapped in
+ * after the containment check makes the write fail instead of leaving the root.
+ * `exclusive` refuses an entry that already exists. Platforms without
+ * `O_NOFOLLOW` (Windows) rely on the containment check alone.
+ */
+export async function writeFileNoFollow(
+  filePath: string,
+  content: string | Uint8Array,
+  options: { exclusive?: boolean } = {},
+): Promise<void> {
+  const handle = await open(
+    filePath,
+    fsConstants.O_WRONLY
+      | fsConstants.O_CREAT
+      | (options.exclusive ? fsConstants.O_EXCL : fsConstants.O_TRUNC)
+      | (fsConstants.O_NOFOLLOW ?? 0)
+      | (fsConstants.O_NONBLOCK ?? 0),
+    0o666,
+  );
+  try {
+    // A FIFO with a waiting reader opens for writing as well.
+    if (!(await handle.stat()).isFile()) {
+      throw new AppError('Not a regular file', { code: 'NOT_REGULAR_FILE', statusCode: 422 });
+    }
+    await handle.writeFile(content);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Reasons a file cannot be replaced although it can be written: it is a mount
+ * point of its own (a bind-mounted `~/.claude.json`) or its directory is
+ * read-only.
+ */
+const IN_PLACE_WRITE_ERRORS = new Set(['EBUSY', 'EXDEV', 'EACCES', 'EPERM', 'EROFS']);
+
+/**
+ * Writes a file that holds credentials, readable by its owner only.
+ *
+ * The content goes to a fresh 0600 file next to the target which then replaces
+ * it, so an existing file's wider mode is tightened, a concurrent reader never
+ * sees half a file, and an interrupted write leaves the old one. Directories it
+ * creates are 0700; existing directories keep their mode. A target that is a
+ * link (dotfile managers) keeps the link and its target is replaced. A file that
+ * cannot be replaced, such as a bind mount, is tightened and written in place.
+ */
+export async function writeSecretFile(filePath: string, content: string): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+
+  let destination = filePath;
+  try {
+    destination = await realpath(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+
+  const temporaryPath = `${destination}.${randomUUID()}.tmp`;
+  try {
+    const handle = await open(temporaryPath, 'wx', 0o600);
+    try {
+      await handle.writeFile(content, 'utf8');
+    } finally {
+      await handle.close();
+    }
+    await rename(temporaryPath, destination);
+  } catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    if (!IN_PLACE_WRITE_ERRORS.has((error as NodeJS.ErrnoException).code ?? '')) {
+      throw error;
+    }
+    const handle = await open(destination, 'a', 0o600);
+    try {
+      await handle.chmod(0o600);
+      await handle.truncate(0);
+      await handle.writeFile(content, 'utf8');
+    } finally {
+      await handle.close();
+    }
+  }
+}
+
+// ---------------------------
+//----------------- EXECUTABLE RESOLUTION UTILITIES ------------
+/**
+ * Finds `command` on PATH and returns its absolute path, or `null`.
+ *
+ * Relative PATH entries and, when `excludeDirectory` is given, entries inside
+ * that directory are ignored, and the working directory is never searched. Use
+ * it before starting a program with a project as its working directory: a
+ * lookup left to the operating system or to npx would also find a program that
+ * the project itself ships (`node_modules/.bin`, or `git.exe` on Windows).
+ */
+export function resolveExecutable(
+  command: string,
+  options: { excludeDirectory?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {},
+): string | null {
+  const env = options.env ?? process.env;
+  const isWindows = (options.platform ?? process.platform) === 'win32';
+  const realOrSame = (candidate: string) => {
+    try {
+      return fs.realpathSync(candidate);
+    } catch {
+      return candidate;
+    }
+  };
+  const excluded = options.excludeDirectory ? realOrSame(path.resolve(options.excludeDirectory)) : null;
+  const isExcluded = (candidate: string) => excluded !== null && isPathInside(excluded, realOrSame(candidate));
+
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+  const extensions = isWindows && !path.extname(command)
+    ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    : [''];
+
+  for (const directory of (env[pathKey] ?? '').split(path.delimiter)) {
+    if (!path.isAbsolute(directory) || isExcluded(directory)) {
+      continue;
+    }
+    for (const extension of extensions) {
+      const candidate = path.join(directory, `${command}${extension}`);
+      try {
+        if (!fs.statSync(candidate).isFile()) {
+          continue;
+        }
+        fs.accessSync(candidate, isWindows ? fsConstants.F_OK : fsConstants.X_OK);
+      } catch {
+        continue;
+      }
+      if (!isExcluded(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+// ---------------------------
+//----------------- GIT PROCESS HARDENING UTILITIES ------------
+/**
+ * Global git arguments for commands that only inspect a repository.
+ *
+ * A repository's own configuration can name programs that git starts during an
+ * ordinary `status`, `diff` or `log`. These overrides win over it: no
+ * filesystem-monitor program, no signature program, no hooks. File arguments
+ * are taken literally, so a file name such as `:(glob)**` is never a pattern.
+ * Callers that print diffs must also pass `--no-ext-diff --no-textconv`.
+ */
+export const GIT_READ_ONLY_ARGS: readonly string[] = [
+  '--literal-pathspecs',
+  '--no-optional-locks',
+  '-c', 'core.fsmonitor=false',
+  '-c', `core.hooksPath=${os.devNull}`,
+  '-c', 'log.showSignature=false',
+];
+
+/**
+ * Global git arguments for mutating commands the server runs on its own behalf,
+ * without a person asking for that exact command (an agent run's branch and
+ * push, a worktree it manages). Repository hooks would run outside the agent's
+ * sandbox there, so they are disabled. Do not use it for commits a person makes
+ * in the Git panel, where hooks are expected to run.
+ */
+export const GIT_NO_HOOKS_ARGS: readonly string[] = [
+  '--literal-pathspecs',
+  '-c', 'core.fsmonitor=false',
+  '-c', `core.hooksPath=${os.devNull}`,
+];
 
 // ---------------------------
 //----------------- WORKSPACE PATH VALIDATION UTILITIES ------------
@@ -431,15 +746,28 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
         throw fileError;
       }
 
-      const parentPath = path.dirname(absolutePath);
-      try {
-        const parentRealPath = await realpath(parentPath);
-        resolvedPath = normalizeProjectPath(path.join(parentRealPath, path.basename(absolutePath)));
-      } catch (parentError) {
-        const parentFileError = parentError as NodeJS.ErrnoException;
-        if (parentFileError.code !== 'ENOENT') {
-          throw parentFileError;
+      // Neither the directory nor necessarily its parent exists yet. The deepest
+      // ancestor that does decides where it would be created, so a link higher
+      // up cannot carry a new project outside the workspace root.
+      let ancestor = absolutePath;
+      const missingSegments: string[] = [];
+      for (;;) {
+        let exists = true;
+        try {
+          await lstat(ancestor);
+        } catch (ancestorError) {
+          if ((ancestorError as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw ancestorError;
+          }
+          exists = false;
         }
+        if (exists) {
+          // Throws for a dangling link, which reports an invalid path below.
+          resolvedPath = normalizeProjectPath(path.join(await realpath(ancestor), ...missingSegments));
+          break;
+        }
+        missingSegments.unshift(path.basename(ancestor));
+        ancestor = path.dirname(ancestor);
       }
     }
 
@@ -797,17 +1125,21 @@ export const parseIncomingJsonObject = (payload: unknown): AnyRecord | null => {
   }
 };
 
+/** Upper bound for a provider configuration file; real ones are far smaller. */
+const MAX_JSON_CONFIG_BYTES = 16 * 1024 * 1024;
+
 /**
  * Reads a JSON config file and guarantees a plain object result.
  *
  * Missing files are treated as an empty config object so provider-specific MCP
  * readers can operate against first-run environments without special-case file
  * existence checks. If the file exists but contains invalid JSON, the parse error
- * is preserved and rethrown.
+ * is preserved and rethrown. Project-scope files belong to the repository, so the
+ * file must be a regular file of bounded size.
  */
 export const readJsonConfig = async (filePath: string): Promise<Record<string, unknown>> => {
   try {
-    const content = await readFile(filePath, 'utf8');
+    const content = (await readRegularFile(filePath, MAX_JSON_CONFIG_BYTES)).toString('utf8');
     const parsed = JSON.parse(content) as Record<string, unknown>;
     return readObjectRecord(parsed) ?? {};
   } catch (error) {
@@ -825,11 +1157,11 @@ export const readJsonConfig = async (filePath: string): Promise<Record<string, u
  *
  * The parent directory is created automatically so callers can persist config into
  * provider-specific folders without pre-creating the directory tree. Output always
- * ends with a trailing newline to keep the file diff-friendly.
+ * ends with a trailing newline to keep the file diff-friendly. MCP server entries
+ * carry credentials, so the file is written for its owner only.
  */
 export const writeJsonConfig = async (filePath: string, data: Record<string, unknown>): Promise<void> => {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await writeSecretFile(filePath, `${JSON.stringify(data, null, 2)}\n`);
 };
 
 // ---------------------------
@@ -895,6 +1227,9 @@ export function addUniqueProviderSkillSource(
 
 // ---------------------------
 //----------------- PROVIDER SKILL MARKDOWN UTILITIES ------------
+/** Upper bound for one SKILL.md; the prose ones in use are a few dozen KiB. */
+const MAX_SKILL_FILE_BYTES = 2 * 1024 * 1024;
+
 /**
  * Finds direct child skill markdown files under a provider skill root.
  *
@@ -909,10 +1244,18 @@ export async function findProviderSkillMarkdownFiles(
   options: { recursive?: boolean } = {},
 ): Promise<string[]> {
   const skillFiles: string[] = [];
+  // Plugin trees may contain links back to their own ancestors; each real
+  // directory is walked once so such a loop ends.
+  const visitedDirectories = new Set<string>();
 
   const collectRecursive = async (dirPath: string): Promise<void> => {
     let entries;
     try {
+      const realDirectory = await realpath(dirPath);
+      if (visitedDirectories.has(realDirectory)) {
+        return;
+      }
+      visitedDirectories.add(realDirectory);
       entries = await readdir(dirPath, { withFileTypes: true });
     } catch {
       return;
@@ -975,7 +1318,7 @@ export async function findProviderSkillMarkdownFiles(
 export async function readProviderSkillMarkdownDefinition(
   skillPath: string,
 ): Promise<{ name: string; description: string }> {
-  const content = await readFile(skillPath, 'utf8');
+  const content = (await readRegularFile(skillPath, MAX_SKILL_FILE_BYTES)).toString('utf8');
   return readProviderSkillMarkdownDefinitionFromContent(
     content,
     path.basename(path.dirname(skillPath)),
@@ -1375,6 +1718,24 @@ export async function extractFirstValidJsonlData<T>(
 
 // ---------------------------
 //----------------- CLAUDE TRANSCRIPT ROW UTILITIES ------------
+/**
+ * Returns the text between the first `<tagName>` and the closing tag after it, or
+ * `null` when either is missing. For the fixed tags Claude writes into its
+ * transcripts; attributes and nesting are not understood. Used by the Providers
+ * module's session, model and search readers. Linear in the length of `content`,
+ * which a transcript controls.
+ */
+export function extractTaggedContent(content: string, tagName: string): string | null {
+  const openingTag = `<${tagName}>`;
+  const opening = content.indexOf(openingTag);
+  if (opening === -1) {
+    return null;
+  }
+  const bodyStart = opening + openingTag.length;
+  const closing = content.indexOf(`</${tagName}>`, bodyStart);
+  return closing === -1 ? null : content.slice(bodyStart, closing);
+}
+
 /**
  * True for a Claude session JSONL row that holds a `message` without being a
  * conversation turn.

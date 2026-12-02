@@ -289,7 +289,6 @@
     "viewFullRelease": "View full release",
     "updateProgress": "Update Progress:",
     "manualUpgrade": "Manual upgrade:",
-    "npmUpgradeCommand": "npm install -g @cloudcli-ai/cloudcli@latest",
     "manualUpgradeHint": "Or click \"Update Now\" to run the update automatically.",
     "updateCompleted": "Update completed successfully!",
     "restartServer": "Please restart the server to apply changes.",
@@ -433,5 +432,35 @@
     "taskRowNotLoaded": "Launched earlier in this conversation; click to load it",
     "taskOfAgent": "Launched by one of this session's agents"
   },
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "projectTrust": {
+    "title": "Trust this project's own Claude settings?",
+    "description": "They can run commands on this computer by themselves, start MCP servers, approve tools and change where requests go. Trust them only if you know who wrote them. Without trust, Claude works here with your own settings only. This applies to Claude runs started from now on, and to later changes in these files.",
+    "state": {
+      "undecided": "Not decided yet. The settings are off.",
+      "trusted": "Trusted. Claude loads the settings.",
+      "restricted": "Not trusted. The settings are off."
+    },
+    "contents": "What the project holds",
+    "empty": "This folder has no Claude settings right now.",
+    "effects": {
+      "hook": "Hook",
+      "helper": "Command setting",
+      "mcp": "MCP server",
+      "env": "Environment variable",
+      "permission": "Allowed without asking"
+    },
+    "files": "Files Claude would load",
+    "incomplete": "The folder holds more than is listed here, or something that could not be read.",
+    "errors": {
+      "load": "The project's settings could not be read. They stay off.",
+      "save": "The decision could not be saved. Try again."
+    },
+    "continueWithout": "Continue without them",
+    "trust": "Trust this project",
+    "stopTrusting": "Stop trusting",
+    "notice": "Claude runs without this project's own settings.",
+    "review": "Review",
+    "menu": "Project trust"
+  }
 }

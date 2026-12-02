@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,12 @@ type ShellIncomingMessage = {
 
 type ShellColorScheme = 'light' | 'dark';
 
+type UrlDetectionState = {
+  /** End of the text scanned last, so a URL split between chunks is seen whole. */
+  carry: string;
+  announced: Set<string>;
+};
+
 type PtySessionEntry = {
   pty: IPty;
   ws: WebSocket | null;
@@ -33,6 +40,9 @@ type PtySessionEntry = {
   timeoutId: NodeJS.Timeout | null;
   projectPath: string;
   sessionId: string | null;
+  /** What a restart replaces: this terminal in any permission mode. */
+  restartKey: string;
+  urlDetection: UrlDetectionState;
   // The app theme a Claude CLI in this pty was launched for; null for any other
   // program. A running CLI keeps its launch-time colours, so a reattaching
   // client needs this, not its own current theme, to know if they differ.
@@ -41,8 +51,21 @@ type PtySessionEntry = {
 
 const ptySessionsMap = new Map<string, PtySessionEntry>();
 const PTY_SESSION_TIMEOUT = 30 * 60 * 1000;
-const SHELL_URL_PARSE_BUFFER_LIMIT = 32768;
+// Bounds on URL detection. Programs print what they like, every chunk is
+// scanned on the event loop all sessions share, and only sign-in URLs matter.
+const URL_SCAN_CHUNK_LIMIT = 32_768;
+const URL_SCAN_CARRY_LIMIT = 4_096;
+const URL_MAX_LENGTH = 2_048;
+const URL_MAX_CONTINUATION_LINES = 8;
+const URLS_PER_CHUNK_LIMIT = 16;
+const ANNOUNCED_URLS_LIMIT = 256;
 const TRAILING_URL_PUNCTUATION_REGEX = /[)\]}>.,;:!?]+$/;
+const URL_REGEX = /https?:\/\/[^\s<>"'`\\\x1b\x07]+/gi;
+const URL_CONTINUATION_REGEX = /^[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+$/;
+
+function createUrlDetectionState(): UrlDetectionState {
+  return { carry: '', announced: new Set() };
+}
 
 function normalizeDetectedUrl(url: string): string | null {
   const cleanedUrl = url.trim().replace(TRAILING_URL_PUNCTUATION_REGEX, '');
@@ -61,36 +84,41 @@ function normalizeDetectedUrl(url: string): string | null {
   }
 }
 
+/** Finds the URLs nearest to the end of the text, where the newest output is. */
 function extractUrlsFromText(value: string): string[] {
-  const directMatches = value.match(/https?:\/\/[^\s<>"'`\\\x1b\x07]+/gi) ?? [];
-
-  // Terminal width can split a URL across lines, so valid URL characters on
-  // immediately following lines are joined before the URL is validated.
-  const wrappedMatches: string[] = [];
-  const urlContinuationPattern = /^[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+$/;
+  const urls = new Set<string>();
   const lines = value.split(/\r?\n/);
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex].trim();
-    const startMatch = line.match(/https?:\/\/[^\s<>"'`\\\x1b\x07]+/i);
-    if (!startMatch) {
+
+  for (let lineIndex = lines.length - 1; lineIndex >= 0 && urls.size < URLS_PER_CHUNK_LIMIT; lineIndex -= 1) {
+    const matches = lines[lineIndex].match(URL_REGEX);
+    if (!matches) {
       continue;
     }
 
-    let combinedUrl = startMatch[0];
-    let continuationIndex = lineIndex + 1;
-    while (continuationIndex < lines.length) {
-      const continuation = lines[continuationIndex].trim();
-      if (!continuation || !urlContinuationPattern.test(continuation)) {
+    // Terminal width can split a URL across lines, so valid URL characters on
+    // immediately following lines are joined before the URL is validated.
+    let combinedUrl = matches[0];
+    const lastLine = Math.min(lines.length - 1, lineIndex + URL_MAX_CONTINUATION_LINES);
+    for (let nextIndex = lineIndex + 1; nextIndex <= lastLine; nextIndex += 1) {
+      const continuation = lines[nextIndex].trim();
+      if (
+        !continuation
+        || combinedUrl.length + continuation.length > URL_MAX_LENGTH
+        || !URL_CONTINUATION_REGEX.test(continuation)
+      ) {
         break;
       }
       combinedUrl += continuation;
-      continuationIndex += 1;
     }
 
-    wrappedMatches.push(combinedUrl);
+    for (const url of [...matches.slice(-URLS_PER_CHUNK_LIMIT), combinedUrl]) {
+      if (url.length <= URL_MAX_LENGTH && urls.size < URLS_PER_CHUNK_LIMIT) {
+        urls.add(url);
+      }
+    }
   }
 
-  return Array.from(new Set([...directMatches, ...wrappedMatches]));
+  return [...urls];
 }
 
 /**
@@ -167,7 +195,9 @@ function parseShellMessage(rawMessage: RawData): ShellIncomingMessage | null {
   return payload as ShellIncomingMessage;
 }
 
-const SAFE_SESSION_ID_PATTERN = /^[a-zA-Z0-9_.\-:]+$/;
+// The first character may not be a dash: a CLI would read the id, a separate
+// word on its command line, as an option.
+const SAFE_SESSION_ID_PATTERN = /^[a-zA-Z0-9_][a-zA-Z0-9_.\-:]*$/;
 
 function resolveResumeSessionId(
   message: ShellIncomingMessage,
@@ -195,6 +225,33 @@ function resolveResumeSessionId(
   }
 
   return resolvedSessionId;
+}
+
+/**
+ * Names a terminal by everything that decides what runs in it, so that an init
+ * never attaches to a terminal started with other settings. `restartKey` leaves
+ * the permission mode out: switching it restarts the terminal in the other mode.
+ */
+function buildPtySessionKeys(launch: {
+  projectPath: string;
+  sessionId: string | null;
+  hasSession: boolean;
+  isPlainShell: boolean;
+  provider: string;
+  initialCommand: string;
+  bypassPermissions: boolean;
+}): { sessionKey: string; restartKey: string } {
+  const program = launch.isPlainShell ? 'plain-shell' : launch.provider;
+  const restartKey = JSON.stringify([
+    launch.projectPath,
+    launch.sessionId,
+    launch.hasSession && !launch.isPlainShell,
+    program,
+    createHash('sha256').update(launch.initialCommand).digest('hex'),
+  ]);
+  // The flag only changes how Claude is launched.
+  const bypassPermissions = program === 'claude' && launch.bypassPermissions;
+  return { sessionKey: JSON.stringify([restartKey, bypassPermissions]), restartKey };
 }
 
 type ShellLaunch = {
@@ -547,8 +604,6 @@ export function handleShellConnection(
 
   let shellProcess: IPty | null = null;
   let ptySessionKey: string | null = null;
-  let urlDetectionBuffer = '';
-  const announcedAuthUrls = new Set<string>();
 
   ws.on('message', async (rawMessage) => {
     try {
@@ -570,29 +625,34 @@ export function handleShellConnection(
           (!!initialCommand && !hasSession) ||
           provider === 'plain-shell';
 
-        urlDetectionBuffer = '';
-        announcedAuthUrls.clear();
-
         const isLoginCommand =
           !!initialCommand &&
           (initialCommand.includes('setup-token') ||
             initialCommand.includes('cursor-agent login') ||
             initialCommand.includes('auth login'));
 
-        const commandSuffix =
-          isPlainShell && initialCommand
-            ? `_cmd_${Buffer.from(initialCommand).toString('base64').slice(0, 16)}`
-            : '';
-        ptySessionKey = `${projectPath}_${sessionId ?? 'default'}${commandSuffix}`;
+        const { sessionKey, restartKey } = buildPtySessionKeys({
+          projectPath,
+          sessionId,
+          hasSession,
+          isPlainShell,
+          provider,
+          initialCommand,
+          bypassPermissions: readBoolean(data.bypassPermissions),
+        });
+        ptySessionKey = sessionKey;
 
         if (isLoginCommand || forceRestart) {
-          const oldSession = ptySessionsMap.get(ptySessionKey);
-          if (oldSession) {
+          for (const [key, oldSession] of ptySessionsMap) {
+            if (oldSession.restartKey !== restartKey) {
+              continue;
+            }
             if (oldSession.timeoutId) {
               clearTimeout(oldSession.timeoutId);
             }
+            // Removed first, so its exit is not reported to the new terminal.
+            ptySessionsMap.delete(key);
             oldSession.pty.kill();
-            ptySessionsMap.delete(ptySessionKey);
           }
         }
 
@@ -624,6 +684,7 @@ export function handleShellConnection(
           }
 
           existingSession.ws = ws;
+          existingSession.urlDetection = createUrlDetectionState();
           sendClaudeColorScheme(ws, existingSession.claudeColorScheme);
           return;
         }
@@ -639,8 +700,7 @@ export function handleShellConnection(
           return;
         }
 
-        const safeSessionIdPattern = /^[a-zA-Z0-9_.\-:]+$/;
-        if (sessionId && !safeSessionIdPattern.test(sessionId)) {
+        if (sessionId && !SAFE_SESSION_ID_PATTERN.test(sessionId)) {
           ws.send(JSON.stringify({ type: 'error', message: 'Invalid session ID' }));
           return;
         }
@@ -659,7 +719,7 @@ export function handleShellConnection(
         const termRows = readNumber(data.rows, 24);
         const prioritizedPath = prioritizeUserNpmGlobalBin(process.env);
 
-        shellProcess = (dependencies.spawnPty ?? pty.spawn)(shell, shellArgs, {
+        const launchedProcess = (dependencies.spawnPty ?? pty.spawn)(shell, shellArgs, {
           name: 'xterm-256color',
           cols: termCols,
           rows: termRows,
@@ -677,23 +737,23 @@ export function handleShellConnection(
           },
         });
 
-        ptySessionsMap.set(ptySessionKey, {
-          pty: shellProcess,
+        shellProcess = launchedProcess;
+
+        ptySessionsMap.set(sessionKey, {
+          pty: launchedProcess,
           ws,
           buffer: [],
           timeoutId: null,
           projectPath,
           sessionId,
+          restartKey,
+          urlDetection: createUrlDetectionState(),
           claudeColorScheme,
         });
 
-        shellProcess.onData((chunk) => {
-          if (!ptySessionKey) {
-            return;
-          }
-
-          const session = ptySessionsMap.get(ptySessionKey);
-          if (!session) {
+        launchedProcess.onData((chunk) => {
+          const session = ptySessionsMap.get(sessionKey);
+          if (!session || session.pty !== launchedProcess) {
             return;
           }
 
@@ -707,7 +767,9 @@ export function handleShellConnection(
           if (session.ws && session.ws.readyState === WebSocket.OPEN) {
             let outputData = chunk;
             const cleanChunk = stripAnsiSequences(chunk);
-            urlDetectionBuffer = `${urlDetectionBuffer}${cleanChunk}`.slice(-SHELL_URL_PARSE_BUFFER_LIMIT);
+            const { urlDetection } = session;
+            const scannedText = urlDetection.carry + cleanChunk.slice(-URL_SCAN_CHUNK_LIMIT);
+            urlDetection.carry = scannedText.slice(-URL_SCAN_CARRY_LIMIT);
 
             outputData = outputData.replace(
               /OPEN_URL:\s*(https?:\/\/[^\s\x1b\x07]+)/g,
@@ -720,9 +782,14 @@ export function handleShellConnection(
                 return;
               }
 
-              const isNewUrl = !announcedAuthUrls.has(normalizedUrl);
+              const { announced } = urlDetection;
+              const isNewUrl = !announced.has(normalizedUrl);
               if (isNewUrl) {
-                announcedAuthUrls.add(normalizedUrl);
+                announced.add(normalizedUrl);
+                if (announced.size > ANNOUNCED_URLS_LIMIT) {
+                  const [oldestUrl] = announced;
+                  announced.delete(oldestUrl);
+                }
                 session.ws?.send(
                   JSON.stringify({
                     type: 'auth_url',
@@ -733,7 +800,7 @@ export function handleShellConnection(
               }
             };
 
-            const normalizedDetectedUrls = extractUrlsFromText(urlDetectionBuffer)
+            const normalizedDetectedUrls = extractUrlsFromText(scannedText)
               .map((url) => normalizeDetectedUrl(url))
               .filter((url): url is string => Boolean(url));
 
@@ -763,17 +830,17 @@ export function handleShellConnection(
           }
         });
 
-        shellProcess.onExit((exitCode) => {
-          if (!ptySessionKey) {
+        launchedProcess.onExit((exitCode) => {
+          if (shellProcess === launchedProcess) {
+            shellProcess = null;
+          }
+
+          const session = ptySessionsMap.get(sessionKey);
+          if (!session || session.pty !== launchedProcess) {
             return;
           }
 
-          const session = ptySessionsMap.get(ptySessionKey);
-          if (session && session.pty !== shellProcess) {
-            return;
-          }
-
-          if (session && session.ws && session.ws.readyState === WebSocket.OPEN) {
+          if (session.ws && session.ws.readyState === WebSocket.OPEN) {
             session.ws.send(
               JSON.stringify({
                 type: 'output',
@@ -784,12 +851,11 @@ export function handleShellConnection(
             );
           }
 
-          if (session?.timeoutId) {
+          if (session.timeoutId) {
             clearTimeout(session.timeoutId);
           }
 
-          ptySessionsMap.delete(ptySessionKey);
-          shellProcess = null;
+          ptySessionsMap.delete(sessionKey);
         });
 
         let welcomeMsg = `\x1b[36mStarting terminal in: ${projectPath}\x1b[0m\r\n`;
@@ -860,6 +926,7 @@ export function handleShellConnection(
     }
 
     session.ws = null;
+    session.urlDetection = createUrlDetectionState();
     if (session.timeoutId) {
       clearTimeout(session.timeoutId);
     }

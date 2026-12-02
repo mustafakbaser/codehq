@@ -2,9 +2,12 @@ import { createRequire } from 'node:module';
 
 import { getConnection, userDb } from '@/modules/database/index.js';
 
-import { authenticateToken, generateToken } from './auth.middleware.js';
+import { generateToken, revokeAuthToken } from './auth-token.service.js';
+import { authenticateToken } from './auth.middleware.js';
 import { createAuthRouter } from './auth.routes.js';
 import { createAuthService } from './auth.service.js';
+import { createLoginThrottle } from './login-throttle.service.js';
+import { requestOriginPolicy } from './request-origin.service.js';
 
 type BcryptAdapter = {
   hash(password: string, saltRounds: number): Promise<string>;
@@ -15,7 +18,6 @@ type BcryptAdapter = {
 // composition root narrows its CommonJS runtime surface before injecting it.
 const require = createRequire(import.meta.url);
 const bcrypt = require('bcrypt') as BcryptAdapter;
-const databaseConnection = getConnection();
 
 const authService = createAuthService({
   users: {
@@ -24,15 +26,16 @@ const authService = createAuthService({
     getUserByUsername: (username) => userDb.getUserByUsername(username),
     updateLastLogin: (userId) => userDb.updateLastLogin(userId),
   },
-  transaction: {
-    begin: () => databaseConnection.prepare('BEGIN').run(),
-    commit: () => databaseConnection.prepare('COMMIT').run(),
-    rollback: () => databaseConnection.prepare('ROLLBACK').run(),
-  },
+  runInTransaction: (operation) => getConnection().transaction(operation).immediate(),
   hashPassword: (password) => bcrypt.hash(password, 12),
   comparePassword: (password, passwordHash) => bcrypt.compare(password, passwordHash),
   generateToken,
+  revokeToken: revokeAuthToken,
+  loginThrottle: createLoginThrottle(),
 });
 
 /** Auth router assembled for the server entrypoint. */
-export const authRoutes = createAuthRouter(authService, authenticateToken);
+export const authRoutes = createAuthRouter(authService, {
+  authenticateToken,
+  isSetupAllowed: requestOriginPolicy.isSetupAllowed,
+});

@@ -1,3 +1,4 @@
+import { projectsDb } from '@/modules/database/index.js';
 import { errorMessage } from '@/shared/utils.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
@@ -25,6 +26,7 @@ type ProviderRuntimeServiceDependencies = {
     requestedModel?: string | null,
   ): Promise<string | undefined>;
   getProviderModels: typeof providerModelsService.getProviderModels;
+  isProjectSettingsTrusted(projectPath: string): boolean;
   /**
    * Builds the SDK query for a side-question run. Production leaves this
    * unset so the runtime uses the SDK's own; tests supply a scripted stream.
@@ -39,6 +41,7 @@ const defaultDependencies: ProviderRuntimeServiceDependencies = {
   resolveResumeModel: (provider, sessionId, requestedModel) =>
     providerModelsService.resolveResumeModel(provider, sessionId, requestedModel),
   getProviderModels: (provider) => providerModelsService.getProviderModels(provider),
+  isProjectSettingsTrusted: (projectPath) => projectsDb.isProjectSettingsTrusted(projectPath),
 };
 
 /**
@@ -67,6 +70,18 @@ export function createProviderRuntimeService(
       } catch {
         // Preserve the runtime's original error when installation probing fails.
         return true;
+      }
+    },
+    async isProjectSettingsTrusted(projectPath) {
+      if (!projectPath) {
+        return false;
+      }
+      try {
+        return dependencies.isProjectSettingsTrusted(projectPath);
+      } catch (error) {
+        // A run whose trust cannot be read goes on without the project's settings.
+        console.error('Failed to read the project trust:', errorMessage(error));
+        return false;
       }
     },
   });

@@ -450,3 +450,18 @@ test('the same path in another project is a different file, so it asks first', (
   act(() => result.current.handleFileOpen('/repo/sub/a.txt'));
   assert.equal(result.current.editingFile?.projectId, 'p2');
 });
+
+test('a save does not replace a file that could not be read', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { useCodeEditorDocument } = await import('@/modules/code-editor/hooks/useCodeEditorDocument');
+  saveFile.mockClear();
+  readFile.mockRejectedValueOnce(Object.assign(new Error('File is too large'), { status: 413 }));
+  const { result } = renderHook(() => useCodeEditorDocument({ file }));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  assert.match(result.current.content, /File is too large/);
+
+  await act(async () => { await result.current.handleSave(); });
+
+  assert.equal(saveFile.mock.calls.length, 0);
+  assert.equal(result.current.saveError, 'File is too large');
+});

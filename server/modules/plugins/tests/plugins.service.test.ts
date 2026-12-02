@@ -57,3 +57,14 @@ test('setEnabled persists configuration and starts an enabled plugin server', as
   await service.setEnabled('demo', true);
   assert.deepEqual(operations, ['save', 'start']);
 });
+
+test('disabling a plugin stops its server also while it is still starting', async () => {
+  const stopped: string[] = [];
+  const service = createPluginsService(dependencies({
+    scanPlugins: () => [{ name: 'demo', dirName: 'demo', server: 'server.js' }],
+    isServerRunning: () => false,
+    stopServer: async (name) => { stopped.push(name); },
+  }));
+  await service.setEnabled('demo', false);
+  assert.deepEqual(stopped, ['demo']);
+});

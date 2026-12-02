@@ -916,7 +916,7 @@ router.post(
 
     const results = await providerMcpService.addMcpServerToAllProviders({
       ...payload,
-      scope: payload.scope === 'user' ? 'user' : 'project',
+      scope: payload.scope,
     });
     res.status(201).json(createApiSuccessResponse({ results }));
   }),

@@ -5,7 +5,9 @@ import express from 'express';
 
 import type { ProviderRunFunction } from '@/shared/types.js';
 
-import { normalizeProjectPath } from '../../shared/utils.js';
+import { asyncHandler, normalizeProjectPath } from '../../shared/utils.js';
+
+import { createAgentGit } from './agent-git.service.js';
 
 /** The providers an Agent API run can start: the ones with a runtime and a model catalog. */
 const AGENT_RUN_PROVIDERS = ['claude', 'cursor', 'codex', 'opencode'];
@@ -46,7 +48,10 @@ type AgentRouterDependencies = {
   users: { getFirstUser(): unknown };
   apiKeys: { validateApiKey(apiKey: string): unknown };
   githubTokens: { getActiveGithubToken(userId: number): string | null };
-  projects: { createProjectPath(projectPath: string, customName: string | null): unknown };
+  projects: {
+    createProjectPath(projectPath: string, customName: string | null): unknown;
+    resetSettingsTrust(projectPath: string): void;
+  };
   models: typeof import('../providers/index.js').providerModelsService;
   /** The session gateway: an API run gets an app session row like a chat send, so the UI can list, open and subscribe to it. */
   sessions: {
@@ -71,7 +76,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
   const fs = dependencies.fileSystem;
   const crypto = dependencies.crypto;
   const os = { homedir: dependencies.homeDirectory };
-  const spawn = dependencies.spawnProcess;
+  const agentGit = createAgentGit(dependencies.spawnProcess);
   const IS_PLATFORM = dependencies.platformMode;
   const userDb = dependencies.users;
   const apiKeysDb = dependencies.apiKeys;
@@ -115,14 +120,18 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
       }
     }
 
-    // Self-hosted mode: Validate API key from header or query parameter
-    const apiKey = req.headers['x-api-key'] || req.query.apiKey;
+    // Self-hosted mode: the key comes in a header, never in the URL, which
+    // proxies and access logs record. `Authorization: Bearer` is for servers
+    // that set the global API_KEY, which takes the X-API-Key header.
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    const candidates = [req.headers['x-api-key'], bearer]
+      .filter((value) => typeof value === 'string' && value !== '');
 
-    if (!apiKey) {
+    if (candidates.length === 0) {
       return res.status(401).json({ error: 'API key required' });
     }
 
-    const user = apiKeysDb.validateApiKey(apiKey);
+    const user = candidates.map((key) => apiKeysDb.validateApiKey(key)).find(Boolean);
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid or inactive API key' });
@@ -131,43 +140,6 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
     req.user = user;
     next();
   };
-
-  /**
-   * Get the remote URL of a git repository
-   * @param {string} repoPath - Path to the git repository
-   * @returns {Promise<string>} - Remote URL of the repository
-   */
-  async function getGitRemoteUrl(repoPath) {
-    return new Promise((resolve, reject) => {
-      const gitProcess = spawn('git', ['config', '--get', 'remote.origin.url'], {
-        cwd: repoPath,
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      let stdout = '';
-      let stderr = '';
-
-      gitProcess.stdout.on('data', (data) => {
-        stdout += data.toString();
-      });
-
-      gitProcess.stderr.on('data', (data) => {
-        stderr += data.toString();
-      });
-
-      gitProcess.on('close', (code) => {
-        if (code === 0) {
-          resolve(stdout.trim());
-        } else {
-          reject(new Error(`Failed to get git remote: ${stderr}`));
-        }
-      });
-
-      gitProcess.on('error', (error) => {
-        reject(new Error(`Failed to execute git: ${error.message}`));
-      });
-    });
-  }
 
   /**
    * Normalize GitHub URLs for comparison
@@ -263,6 +235,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
 
     // Git branch name rules
     const invalidPatterns = [
+      { pattern: /^[-+]/, message: 'Branch name cannot start with - or +' },
+      { pattern: /^(@|HEAD)$/, message: 'Branch name cannot be @ or HEAD' },
+      { pattern: /\/\./, message: 'A part of the branch name cannot start with a dot' },
+      { pattern: /\.lock\//, message: 'A part of the branch name cannot end with .lock' },
       { pattern: /^\./, message: 'Branch name cannot start with a dot' },
       { pattern: /\.$/, message: 'Branch name cannot end with a dot' },
       { pattern: /\.\./, message: 'Branch name cannot contain consecutive dots (..)' },
@@ -287,45 +263,6 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
     }
 
     return { valid: true };
-  }
-
-  /**
-   * Get recent commit messages from a repository
-   * @param {string} projectPath - Path to the git repository
-   * @param {number} limit - Number of commits to retrieve (default: 5)
-   * @returns {Promise<string[]>} - Array of commit messages
-   */
-  async function getCommitMessages(projectPath, limit = 5) {
-    return new Promise((resolve, reject) => {
-      const gitProcess = spawn('git', ['log', `-${limit}`, '--pretty=format:%s'], {
-        cwd: projectPath,
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      let stdout = '';
-      let stderr = '';
-
-      gitProcess.stdout.on('data', (data) => {
-        stdout += data.toString();
-      });
-
-      gitProcess.stderr.on('data', (data) => {
-        stderr += data.toString();
-      });
-
-      gitProcess.on('close', (code) => {
-        if (code === 0) {
-          const messages = stdout.trim().split('\n').filter(msg => msg.length > 0);
-          resolve(messages);
-        } else {
-          reject(new Error(`Failed to get commit messages: ${stderr}`));
-        }
-      });
-
-      gitProcess.on('error', (error) => {
-        reject(new Error(`Failed to execute git: ${error.message}`));
-      });
-    });
   }
 
   /**
@@ -375,102 +312,71 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
    * @returns {Promise<{path: string, created: boolean}>} - Checkout path and ownership flag
    */
   async function cloneGitHubRepo(githubUrl, githubToken = null, projectPath) {
-    return new Promise(async (resolve, reject) => {
+    // Validate the host before using credentials or invoking Git.
+    let parsedGithubUrl;
+    try {
+      parsedGithubUrl = new URL(githubUrl);
+    } catch {
+      throw new Error('Invalid GitHub URL');
+    }
+    if (
+      parsedGithubUrl.protocol !== 'https:'
+      || parsedGithubUrl.hostname !== 'github.com'
+      || parsedGithubUrl.username
+      || parsedGithubUrl.password
+    ) {
+      throw new Error('Invalid GitHub URL');
+    }
+    const cloneUrl = parsedGithubUrl.toString();
+    const cloneDir = path.resolve(projectPath);
+
+    let directoryExists = true;
+    try {
+      await fs.access(cloneDir);
+    } catch {
+      directoryExists = false;
+    }
+
+    if (directoryExists) {
+      let existingUrl = null;
       try {
-        // Validate the host before using credentials or invoking Git.
-        let parsedGithubUrl;
-        try {
-          parsedGithubUrl = new URL(githubUrl);
-        } catch {
-          throw new Error('Invalid GitHub URL');
-        }
-        if (
-          parsedGithubUrl.protocol !== 'https:'
-          || parsedGithubUrl.hostname !== 'github.com'
-          || parsedGithubUrl.username
-          || parsedGithubUrl.password
-        ) {
-          throw new Error('Invalid GitHub URL');
-        }
-        const cloneUrl = parsedGithubUrl.toString();
-
-        const cloneDir = path.resolve(projectPath);
-
-        // Check if directory already exists
-        try {
-          await fs.access(cloneDir);
-          // Directory exists - check if it's a git repo with the same URL
-          try {
-            const existingUrl = await getGitRemoteUrl(cloneDir);
-            const normalizedExisting = normalizeGitHubUrl(existingUrl);
-            const normalizedRequested = normalizeGitHubUrl(cloneUrl);
-
-            if (normalizedExisting === normalizedRequested) {
-              console.log('✅ Repository already exists at path with correct URL');
-              return resolve({ path: cloneDir, created: false });
-            } else {
-              throw new Error(`Directory ${cloneDir} already exists with a different repository (${existingUrl}). Expected: ${githubUrl}`);
-            }
-          } catch (gitError) {
-            throw new Error(`Directory ${cloneDir} already exists but is not a valid git repository or git command failed`);
-          }
-        } catch (accessError) {
-          // Directory doesn't exist - proceed with clone
-        }
-
-        // Ensure parent directory exists
-        await fs.mkdir(path.dirname(cloneDir), { recursive: true });
-
-        console.log('🔄 Cloning repository:', githubUrl);
-        console.log('📁 Destination:', cloneDir);
-
-        // Execute git clone. The host was validated above; the helper is
-        // still scoped to github.com over https so the token can answer no
-        // other challenge (a redirect, say).
-        const gitEnvironment = githubToken ? {
-          ...process.env,
-          GIT_CONFIG_COUNT: '2',
-          GIT_CONFIG_KEY_0: 'credential.helper',
-          GIT_CONFIG_VALUE_0: '',
-          GIT_CONFIG_KEY_1: 'credential.https://github.com.helper',
-          GIT_CONFIG_VALUE_1: '!f() { echo username=x-access-token; echo "password=$CLOUDCLI_GITHUB_TOKEN"; }; f',
-          CLOUDCLI_GITHUB_TOKEN: githubToken,
-          GIT_TERMINAL_PROMPT: '0'
-        } : process.env;
-        const gitProcess = spawn('git', ['clone', '--depth', '1', '--', cloneUrl, cloneDir], {
-          stdio: ['pipe', 'pipe', 'pipe'],
-          env: gitEnvironment
-        });
-
-        let stdout = '';
-        let stderr = '';
-
-        gitProcess.stdout.on('data', (data) => {
-          stdout += data.toString();
-        });
-
-        gitProcess.stderr.on('data', (data) => {
-          stderr += data.toString();
-          console.log('Git stderr:', data.toString());
-        });
-
-        gitProcess.on('close', (code) => {
-          if (code === 0) {
-            console.log('✅ Repository cloned successfully');
-            resolve({ path: cloneDir, created: true });
-          } else {
-            console.error('❌ Git clone failed:', stderr);
-            reject(new Error(`Git clone failed: ${stderr}`));
-          }
-        });
-
-        gitProcess.on('error', (error) => {
-          reject(new Error(`Failed to execute git: ${error.message}`));
-        });
-      } catch (error) {
-        reject(error);
+        existingUrl = await agentGit.readRemoteUrl(cloneDir);
+      } catch {
+        // Not a repository, or one without a remote.
       }
-    });
+      if (existingUrl !== null && normalizeGitHubUrl(existingUrl) === normalizeGitHubUrl(cloneUrl)) {
+        console.log('✅ Repository already exists at path with correct URL');
+        return { path: cloneDir, created: false };
+      }
+      // Git clones into an empty directory.
+      if ((await fs.readdir(cloneDir)).length > 0) {
+        throw new Error(existingUrl !== null
+          ? `Directory ${cloneDir} already exists with a different repository. Expected: ${githubUrl}`
+          : `Directory ${cloneDir} already exists but is not a valid git repository or git command failed`);
+      }
+    }
+
+    // Ensure parent directory exists
+    await fs.mkdir(path.dirname(cloneDir), { recursive: true });
+
+    console.log('🔄 Cloning repository:', githubUrl);
+    console.log('📁 Destination:', cloneDir);
+
+    // The host was validated above; the helper is still scoped to github.com
+    // over https so the token can answer no other challenge (a redirect, say).
+    const gitEnvironment = githubToken ? {
+      ...process.env,
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'credential.helper',
+      GIT_CONFIG_VALUE_0: '',
+      GIT_CONFIG_KEY_1: 'credential.https://github.com.helper',
+      GIT_CONFIG_VALUE_1: '!f() { echo username=x-access-token; echo "password=$CLOUDCLI_GITHUB_TOKEN"; }; f',
+      CLOUDCLI_GITHUB_TOKEN: githubToken,
+      GIT_TERMINAL_PROMPT: '0'
+    } : process.env;
+    await agentGit.clone(cloneUrl, cloneDir, gitEnvironment);
+    console.log('✅ Repository cloned successfully');
+    return { path: cloneDir, created: true };
   }
 
   /**
@@ -500,7 +406,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
       console.log('✅ Project cleaned up');
 
       // Also clean up the Claude session directory if sessionId provided
-      if (sessionId) {
+      // The id comes from the provider's output; it must be one path component.
+      if (typeof sessionId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(sessionId)) {
         try {
           const sessionPath = path.join(os.homedir(), '.claude', 'sessions', sessionId);
           console.log('🧹 Cleaning up session directory:', sessionPath);
@@ -717,6 +624,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
    *                             If provided, createBranch is automatically set to true.
    *                             Validation rules (errors returned if violated):
    *                             - Cannot be empty or whitespace only
+   *                             - Cannot start with - or +
    *                             - Cannot start or end with dot (.)
    *                             - Cannot contain consecutive dots (..)
    *                             - Cannot contain spaces
@@ -925,13 +833,16 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
     });
   });
 
-  router.post('/', validateExternalApiKey, async (req, res) => {
+  router.post('/', validateExternalApiKey, asyncHandler(async (req, res) => {
     const { githubUrl, projectPath, message, model, githubToken, branchName } = req.body;
     // Transport input is typed here, before anything binds it to a query:
     // the lookup below runs outside the try, where a throw would be an
     // unhandled rejection.
-    if (req.body.sessionId !== undefined && req.body.sessionId !== null && typeof req.body.sessionId !== 'string') {
-      return res.status(400).json({ error: 'sessionId must be a string' });
+    for (const field of ['sessionId', 'message', 'githubUrl', 'projectPath', 'model', 'githubToken', 'branchName']) {
+      const value = req.body[field];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        return res.status(400).json({ error: `${field} must be a string` });
+      }
     }
     const sessionId = typeof req.body.sessionId === 'string' && req.body.sessionId.trim() ? req.body.sessionId.trim() : null;
     const requestedProvider = req.body.provider === undefined || req.body.provider === null ? null : req.body.provider;
@@ -1045,6 +956,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
         throw new Error(`Session "${sessionRow.session_id}" belongs to project ${sessionRow.project_path}, not ${finalProjectPath}`);
       }
 
+      // What was just cloned is new content, whatever was at this path before.
+      if (clonedProjectCreated) {
+        projectsDb.resetSettingsTrust(finalProjectPath);
+      }
+
       // Register project path in DB (or reuse existing active registration)
       const registrationResult = projectsDb.createProjectPath(finalProjectPath, null);
       if (registrationResult.outcome === 'active_conflict') {
@@ -1113,6 +1029,12 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
         ? providerModels.DEFAULT
         : undefined;
 
+      // A run that bypasses permissions could change anything; a restricted
+      // one must not choose the programs and the remote the push below uses.
+      const configBeforeRun = createBranch && permissionMode !== 'bypassPermissions'
+        ? await agentGit.readRepositoryConfig(finalProjectPath).catch(() => '')
+        : null;
+
       // Start the appropriate session
       if (provider === 'claude') {
         console.log('🤖 Starting Claude SDK session');
@@ -1124,8 +1046,6 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
           model: model || providerModels?.DEFAULT,
           effort,
           permissionMode,
-          // An explicitly requested mode is applied as is, even 'default' (see mapCliOptionsToSDK).
-          enforcePermissionMode: requestedPermissionMode !== null,
           // A caller that only reads this response cannot answer an MCP form;
           // one whose run a person watches in the UI says so with `false`.
           unattended
@@ -1196,7 +1116,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
           if (!repoUrl) {
             console.log('🔍 Getting GitHub URL from git remote...');
             try {
-              repoUrl = await getGitRemoteUrl(finalProjectPath);
+              repoUrl = await agentGit.readRemoteUrl(finalProjectPath);
               if (!repoUrl.includes('github.com')) {
                 throw new Error('Project does not have a GitHub remote configured');
               }
@@ -1225,70 +1145,13 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
           }
 
           if (createBranch) {
-            // Create and checkout the new branch locally
-            console.log('🔄 Creating local branch...');
-            const checkoutProcess = spawn('git', ['checkout', '-b', finalBranchName], {
-              cwd: finalProjectPath,
-              stdio: 'pipe'
+            console.log('🔄 Creating and pushing branch...');
+            await agentGit.createAndPushBranch({
+              projectPath: finalProjectPath,
+              branch: finalBranchName,
+              configBeforeRun,
             });
-
-            await new Promise((resolve, reject) => {
-              let stderr = '';
-              checkoutProcess.stderr.on('data', (data) => { stderr += data.toString(); });
-              checkoutProcess.on('close', (code) => {
-                if (code === 0) {
-                  console.log(`✅ Created and checked out local branch '${finalBranchName}'`);
-                  resolve();
-                } else {
-                  // Branch might already exist locally, try to checkout
-                  if (stderr.includes('already exists')) {
-                    console.log(`ℹ️ Branch '${finalBranchName}' already exists locally, checking out...`);
-                    const checkoutExisting = spawn('git', ['checkout', finalBranchName], {
-                      cwd: finalProjectPath,
-                      stdio: 'pipe'
-                    });
-                    checkoutExisting.on('close', (checkoutCode) => {
-                      if (checkoutCode === 0) {
-                        console.log(`✅ Checked out existing branch '${finalBranchName}'`);
-                        resolve();
-                      } else {
-                        reject(new Error(`Failed to checkout existing branch: ${stderr}`));
-                      }
-                    });
-                  } else {
-                    reject(new Error(`Failed to create branch: ${stderr}`));
-                  }
-                }
-              });
-            });
-
-            // Push the branch to remote
-            console.log('🔄 Pushing branch to remote...');
-            const pushProcess = spawn('git', ['push', '-u', 'origin', finalBranchName], {
-              cwd: finalProjectPath,
-              stdio: 'pipe'
-            });
-
-            await new Promise((resolve, reject) => {
-              let stderr = '';
-              let stdout = '';
-              pushProcess.stdout.on('data', (data) => { stdout += data.toString(); });
-              pushProcess.stderr.on('data', (data) => { stderr += data.toString(); });
-              pushProcess.on('close', (code) => {
-                if (code === 0) {
-                  console.log(`✅ Pushed branch '${finalBranchName}' to remote`);
-                  resolve();
-                } else {
-                  // Check if branch exists on remote but has different commits
-                  if (stderr.includes('already exists') || stderr.includes('up-to-date')) {
-                    console.log(`ℹ️ Branch '${finalBranchName}' already exists on remote, using existing branch`);
-                    resolve();
-                  } else {
-                    reject(new Error(`Failed to push branch: ${stderr}`));
-                  }
-                }
-              });
-            });
+            console.log(`✅ Pushed branch '${finalBranchName}' to remote`);
 
             branchInfo = {
               name: finalBranchName,
@@ -1299,7 +1162,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
           if (createPR) {
             // Get commit messages to generate PR description
             console.log('🔄 Generating PR title and description...');
-            const commitMessages = await getCommitMessages(finalProjectPath, 5);
+            const commitMessages = await agentGit.readCommitMessages(finalProjectPath, 5);
 
             // Use the first commit message as the PR title, or fallback to the agent message
             const prTitle = commitMessages.length > 0 ? commitMessages[0] : message;
@@ -1438,7 +1301,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
         runRegistry.completeRunIfCurrent(run, { exitCode: 1 });
       }
     }
-  });
+  }));
 
   return router;
 }

@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -8,16 +8,21 @@ import {
   AppError,
   readObjectRecord,
   readOptionalString,
+  readRegularFile,
   readStringArray,
   readStringRecord,
   stripJsonComments,
   stripTrailingCommas,
+  writeSecretFile,
 } from '@/shared/utils.js';
 
 type OpenCodeConfigPath = {
   filePath: string;
   exists: boolean;
 };
+
+/** Upper bound for an opencode.json; a project's own file is the repository's content. */
+const MAX_OPENCODE_CONFIG_BYTES = 16 * 1024 * 1024;
 
 const fileExists = async (filePath: string): Promise<boolean> => {
   try {
@@ -30,7 +35,7 @@ const fileExists = async (filePath: string): Promise<boolean> => {
 
 const readOpenCodeConfig = async (filePath: string): Promise<Record<string, unknown>> => {
   try {
-    const content = await readFile(filePath, 'utf8');
+    const content = (await readRegularFile(filePath, MAX_OPENCODE_CONFIG_BYTES)).toString('utf8');
     const parsed = JSON.parse(stripTrailingCommas(stripJsonComments(content))) as unknown;
     return readObjectRecord(parsed) ?? {};
   } catch (error) {
@@ -44,8 +49,7 @@ const readOpenCodeConfig = async (filePath: string): Promise<Record<string, unkn
 };
 
 const writeOpenCodeConfig = async (filePath: string, data: Record<string, unknown>): Promise<void> => {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await writeSecretFile(filePath, `${JSON.stringify(data, null, 2)}\n`);
 };
 
 const resolveOpenCodeConfigPath = async (scope: McpScope, workspacePath: string): Promise<OpenCodeConfigPath> => {
@@ -82,7 +86,10 @@ export class OpenCodeMcpProvider extends McpProvider {
     workspacePath: string,
     servers: Record<string, unknown>,
   ): Promise<void> {
-    const { filePath } = await resolveOpenCodeConfigPath(scope, workspacePath);
+    const configPath = (await resolveOpenCodeConfigPath(scope, workspacePath)).filePath;
+    const filePath = scope === 'user'
+      ? configPath
+      : await this.resolveProjectConfigPath(workspacePath, path.relative(workspacePath, configPath));
     const config = await readOpenCodeConfig(filePath);
     config.mcp = servers;
     await writeOpenCodeConfig(filePath, config);

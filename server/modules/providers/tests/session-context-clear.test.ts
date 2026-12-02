@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -16,6 +16,8 @@ const PROJECT_PATH = '/tmp/context-clear-project';
 async function withIsolatedSessions(runTest: (transcriptDirectory: string) => Promise<void>): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
   const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'context-clear-'));
+  const originalHomedir = os.homedir;
+  (os as { homedir: () => string }).homedir = () => tempDirectory;
 
   closeConnection();
   process.env.DATABASE_PATH = path.join(tempDirectory, 'auth.db');
@@ -26,6 +28,7 @@ async function withIsolatedSessions(runTest: (transcriptDirectory: string) => Pr
   } finally {
     chatRunRegistry.clearAll();
     closeConnection();
+    (os as { homedir: () => string }).homedir = originalHomedir;
     if (previousDatabasePath === undefined) {
       delete process.env.DATABASE_PATH;
     } else {
@@ -53,7 +56,10 @@ async function writeClaudeTranscript(
       message: { role, content: [{ type: 'text', text }] },
     };
   });
-  const transcriptPath = path.join(directory, `${providerSessionId}.jsonl`);
+  // The indexer only takes transcripts from the folder the CLI writes them to.
+  const projectDirectory = path.join(directory, '.claude', 'projects', '-workspace-demo');
+  await mkdir(projectDirectory, { recursive: true });
+  const transcriptPath = path.join(projectDirectory, `${providerSessionId}.jsonl`);
   await writeFile(transcriptPath, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
   return transcriptPath;
 }

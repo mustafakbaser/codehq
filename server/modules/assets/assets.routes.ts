@@ -89,6 +89,11 @@ router.get('/images/:filename', async (req, res) => {
   if (asset.status === 'missing') {
     return res.status(404).json({ error: 'Asset not found' });
   }
+  // The folder also holds attachments of any type; those download through /files.
+  if (!asset.contentType.startsWith('image/')) {
+    asset.stream.destroy();
+    return res.status(415).json({ error: 'Asset is not an image' });
+  }
 
   res.setHeader('Content-Type', asset.contentType);
   // Stored-XSS hardening: never let the browser sniff a different type, and

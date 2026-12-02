@@ -112,7 +112,9 @@
     "needsInput": "{{agent}} potřebuje vaši odpověď",
     "dismiss": "Odmítnout",
     "alwaysAllow": "Vždy povolit",
-    "alwaysAllowCovers": "Vždy povolit se vztahuje na"
+    "alwaysAllowCovers": "Vždy povolit se vztahuje na",
+    "toolInput": "Vstup nástroje",
+    "cannotRemember": "Tento příkaz lze povolit jen jednou. Uložené pravidlo se vztahuje na jeden jednoduchý příkaz."
   },
   "permissions": {
     "grant": "Udělit oprávnění pro nástroj {{tool}}",
@@ -133,6 +135,18 @@
   "usageLimit": {
     "resetAt": "Byl dosažen limit využití Claude. Limit se obnoví v **{{time}} {{timezone}}** – {{date}}"
   },
+  "permissionDescriptions": {
+    "claude": {
+      "default": "Zeptá se zde, než spustí příkazy nebo změní soubory, které vaše pravidla ještě nepovolují."
+    },
+    "opencode": {
+      "default": "Zeptá se zde, než spustí příkazy nebo změní soubory, které vaše pravidla ještě nepovolují."
+    },
+    "cursor": {
+      "default": "O tom, které příkazy se spustí, rozhoduje nastavení CLI Cursoru; o schválení zde požádat nemůže.",
+      "plan": "Spouští se bez přeskakování oprávnění. O tom, které příkazy se spustí, rozhoduje nastavení CLI Cursoru."
+    }
+  },
   "codex": {
     "permissionMode": "Režim oprávnění",
     "modes": {
@@ -143,7 +157,7 @@
       "plan": "Režim plánování"
     },
     "descriptions": {
-      "default": "Automaticky se spouštějí jen důvěryhodné příkazy (ls, cat, grep, git status atd.). Ostatní příkazy se přeskočí. Může zapisovat do pracovního prostoru.",
+      "default": "Spouští příkazy v sandboxu pracovního prostoru. Codex sám rozhoduje, kdy je potřeba schválení; v této neinteraktivní integraci však žádosti nelze schválit.",
       "auto": "O schválení nebo zamítnutí každého volání nástroje rozhoduje klasifikátor založený na modelu. Bez vašich zásahů, ale bezpečnější než režim Obejít oprávnění – k zamítnutím stále dochází.",
       "acceptEdits": "Všechny příkazy se v pracovním prostoru spouštějí automaticky. Plně automatický režim se spouštěním v sandboxu.",
       "bypassPermissions": "Plný přístup k systému bez omezení. Všechny příkazy se spouštějí automaticky s plným přístupem k disku a síti. Používejte opatrně.",
