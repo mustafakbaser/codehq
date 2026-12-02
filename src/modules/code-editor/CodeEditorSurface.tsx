@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import CodeMirror from '@uiw/react-codemirror';
 import { EditorView } from '@codemirror/view';
-import { oneDark } from '@codemirror/theme-one-dark';
 import type { Extension } from '@codemirror/state';
 
 import type { CodeEditorGotoTarget } from '@/shared/types';
 
 import MarkdownPreview from '@/modules/code-editor/markdown/MarkdownPreview';
+import { codeMirrorDarkTheme } from '@/modules/code-editor/utils/codeMirrorDarkTheme';
 
 type CodeEditorSurfaceProps = {
   content: string;
@@ -33,6 +34,12 @@ export default function CodeEditorSurface({
   extensions,
   gotoTarget = null,
 }: CodeEditorSurfaceProps) {
+  const { t } = useTranslation('codeEditor');
+  // CodeMirror's editable area has no name of its own for screen readers.
+  const editorExtensions = useMemo(
+    () => [...extensions, EditorView.contentAttributes.of({ 'aria-label': t('editor.label') })],
+    [extensions, t],
+  );
   // Tracked as state, not a ref: the editor view is created after the first
   // render, and a ref would not re-run the effect once it lands.
   const [view, setView] = useState<EditorView | null>(null);
@@ -59,7 +66,7 @@ export default function CodeEditorSurface({
 
   if (markdownPreview && isMarkdownFile) {
     return (
-      <div className="h-full overflow-y-auto bg-white dark:bg-gray-900">
+      <div className="h-full overflow-y-auto bg-background">
         <div className="prose prose-sm mx-auto max-w-4xl px-8 py-6 dark:prose-invert prose-headings:font-semibold prose-a:text-blue-600 prose-code:text-sm prose-pre:bg-gray-900 prose-img:rounded-lg dark:prose-a:text-blue-400">
           <MarkdownPreview content={content} />
         </div>
@@ -72,8 +79,8 @@ export default function CodeEditorSurface({
       onCreateEditor={setView}
       value={content}
       onChange={onChange}
-      extensions={extensions}
-      theme={isDarkMode ? oneDark : undefined}
+      extensions={editorExtensions}
+      theme={isDarkMode ? codeMirrorDarkTheme : undefined}
       height="100%"
       style={{
         fontSize: `${fontSize}px`,

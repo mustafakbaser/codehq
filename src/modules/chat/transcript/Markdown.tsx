@@ -13,7 +13,7 @@ import { MarkdownImage } from '@/modules/chat/transcript/MarkdownImage';
 import { normalizeInlineCodeFences } from '@/modules/chat/utils/chatFormatting';
 import { normalizeLatexDelimiters } from '@/modules/chat/utils/latexDelimiters';
 import { copyTextToClipboard } from '@/shared/utils';
-import { SyntaxHighlighter } from '@/shared/syntaxHighlighter';
+import { SyntaxHighlighter, withReadableTokens } from '@/shared/syntaxHighlighter';
 import { usePaletteOps } from '@/modules/command-palette';
 import { buildSyntaxTheme } from '@/modules/chat/utils/syntaxHighlightTheme';
 import type { PrismStyleSheet } from '@/modules/chat/utils/syntaxHighlightTheme';
@@ -227,7 +227,10 @@ const CodeBlock = ({ node: _node, className, children, forceBlock, ...props }: C
  * re-tokenized every mounted code block, so the theme-dependent values are CSS
  * variables and the toggle is a style recalculation instead.
  */
-const syntaxTheme = buildSyntaxTheme(oneLight as PrismStyleSheet, oneDark as PrismStyleSheet);
+const syntaxTheme = buildSyntaxTheme(
+  withReadableTokens(oneLight as PrismStyleSheet),
+  withReadableTokens(oneDark as PrismStyleSheet),
+);
 
 // The `:root`/`.dark` declarations backing syntaxTheme.style. Injected once
 // because the values are derived from the Prism theme objects at runtime and so
@@ -246,6 +249,17 @@ type MarkdownTableCellProps = {
   align?: 'left' | 'center' | 'right';
   style?: React.CSSProperties;
 };
+
+function MarkdownTable({ children }: { children?: React.ReactNode }) {
+  const { t } = useTranslation('chat');
+  return (
+    // Reachable by keyboard, so a wide table can be scrolled without a pointer.
+    <div role="region" aria-label={t('markdown.table', { defaultValue: 'Table' })} tabIndex={0} className="my-3 min-w-0 max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {/* Keep content-based column sizing; readable cell minimums overflow only this wrapper. */}
+      <table className="my-0 w-full table-auto border-collapse text-sm [&_code]:[overflow-wrap:anywhere]">{children}</table>
+    </div>
+  );
+}
 
 const markdownComponents = {
   code: CodeBlock,
@@ -277,12 +291,7 @@ const markdownComponents = {
     <ol className="mb-2 list-outside list-decimal space-y-1 pl-5 marker:text-current last:mb-0">{children}</ol>
   ),
   li: ({ children }: { children?: React.ReactNode }) => <li className="[&>div:last-child]:mb-0 [&>div]:mb-1">{children}</li>,
-  table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="my-3 min-w-0 max-w-full overflow-x-auto rounded-lg border border-border">
-      {/* Keep content-based column sizing; readable cell minimums overflow only this wrapper. */}
-      <table className="my-0 w-full table-auto border-collapse text-sm [&_code]:[overflow-wrap:anywhere]">{children}</table>
-    </div>
-  ),
+  table: MarkdownTable,
   thead: ({ children }: { children?: React.ReactNode }) => <thead className="bg-muted/60">{children}</thead>,
   tr: ({ children }: { children?: React.ReactNode }) => (
     <tr className="[&:last-child>td]:border-b-0">{children}</tr>

@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { markdown } from '@codemirror/lang-markdown';
-import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView } from '@codemirror/view';
 import CodeMirror from '@uiw/react-codemirror';
 
-import { MarkdownPreview } from '@/modules/code-editor';
+import { codeMirrorDarkTheme, MarkdownPreview } from '@/modules/code-editor';
 
 type PrdEditorBodyProps = {
   content: string;
@@ -40,7 +39,7 @@ export default function PrdEditorBody({
       value={content}
       onChange={onContentChange}
       extensions={extensions}
-      theme={isDarkMode ? oneDark : undefined}
+      theme={isDarkMode ? codeMirrorDarkTheme : undefined}
       height="100%"
       style={{
         fontSize: '14px',

@@ -88,7 +88,7 @@ export default function CodeEditorHeader({
       <div className="flex min-w-0 flex-1 shrink items-center gap-2">
         <div className="min-w-0 shrink">
           <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-sm font-medium text-gray-900 dark:text-white">{file.name}</h3>
+            <h3 className="truncate text-sm font-medium text-foreground">{file.name}</h3>
             {hasUnsavedChanges && (
               <span
                 role="img"
@@ -98,20 +98,20 @@ export default function CodeEditorHeader({
               />
             )}
             {file.diffInfo && (
-              <span className="shrink-0 whitespace-nowrap rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-600 dark:bg-blue-900 dark:text-blue-300">
+              <span className="shrink-0 whitespace-nowrap rounded bg-blue-100 px-1.5 py-0.5 text-[11px] text-blue-600 dark:bg-blue-900 dark:text-blue-300">
                 {labels.showingChanges}
               </span>
             )}
           </div>
           <div className="flex min-w-0 items-center gap-1">
-            <p className="truncate text-xs text-gray-500 dark:text-gray-400" title={file.path}>{file.path}</p>
+            <p className="truncate text-xs text-muted-foreground" title={file.path}>{file.path}</p>
             <button
               type="button"
               onClick={handleCopyPath}
-              className={`flex shrink-0 items-center justify-center rounded p-0.5 transition-colors ${
+              className={`grid h-7 w-7 shrink-0 place-items-center rounded transition-colors ${
                 pathCopied
                   ? 'text-green-600 dark:text-green-400'
-                  : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-200'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
               }`}
               title={pathCopied ? labels.pathCopied : labels.copyPath}
               aria-label={pathCopied ? labels.pathCopied : labels.copyPath}

@@ -27,13 +27,13 @@ export default function GenerateTasksModal({
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-900/50">
               <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-400" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+            <h3 className="text-lg font-semibold text-foreground">
               Generate Tasks from PRD
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+            className="grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <X className="h-5 w-5" />
           </button>
@@ -49,8 +49,8 @@ export default function GenerateTasksModal({
             </p>
 
             <div className="rounded border border-purple-200 bg-white p-3 dark:border-purple-700 dark:bg-gray-800">
-              <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">Example prompt</p>
-              <p className="font-mono text-xs text-gray-900 dark:text-white">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Example prompt</p>
+              <p className="font-mono text-xs text-foreground">
                 I have a PRD at .taskmaster/docs/{fileName}. Parse it and create the initial tasks.
               </p>
             </div>

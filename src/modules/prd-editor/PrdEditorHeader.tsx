@@ -52,7 +52,7 @@ function HeaderIconButton({ title, onClick, icon, active = false }: HeaderIconBu
         'p-2 rounded-md min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center transition-colors',
         active
           ? 'text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/50'
-          : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800',
+          : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white hover:bg-accent',
       )}
     >
       {icon}
@@ -103,7 +103,7 @@ export default function PrdEditorHeader({
                   placeholder="Enter PRD filename"
                   maxLength={100}
                 />
-                <span className="ml-1 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400 sm:text-xs">
+                <span className="ml-1 whitespace-nowrap text-sm text-muted-foreground sm:text-xs">
                   .txt
                 </span>
               </div>
@@ -136,7 +136,7 @@ export default function PrdEditorHeader({
             </div>
           </div>
 
-          <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
+          <p className="mt-1 truncate text-xs text-muted-foreground sm:text-sm">
             Product Requirements Document
           </p>
         </div>
