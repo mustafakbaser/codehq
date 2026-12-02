@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 
+import { migrateSessionReads } from '@/modules/database/migrations/session-reads.migration.js';
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
   LAST_SCANNED_AT_SQL,
@@ -562,6 +563,7 @@ export const runMigrations = (db: Database) => {
     addForkedFromSessionIdColumn(db);
     // Create after legacy session-table repairs so the foreign key names the canonical app id.
     db.exec(SESSION_PINS_TABLE_SCHEMA_SQL);
+    migrateSessionReads(db);
     ensureProjectsForSessionPaths(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
 

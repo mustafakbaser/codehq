@@ -17,7 +17,9 @@
     "projects": "proje",
     "noMatchingProjects": "Eşleşen proje yok",
     "tryDifferentSearch": "Arama terimini değiştirmeyi dene",
-    "runClaudeCli": "Başlamak için bir proje dizininde Claude CLI çalıştır"
+    "runClaudeCli": "Başlamak için bir proje dizininde Claude CLI çalıştır",
+    "unreadSessions_one": "{{count}} oturumda yeni etkinlik var",
+    "unreadSessions_other": "{{count}} oturumda yeni etkinlik var"
   },
   "app": {
     "title": "CloudCLI",

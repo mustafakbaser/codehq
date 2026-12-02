@@ -23,7 +23,9 @@
     "projects": "projects",
     "noMatchingProjects": "No matching projects",
     "tryDifferentSearch": "Try adjusting your search term",
-    "runClaudeCli": "Run Claude CLI in a project directory to get started"
+    "runClaudeCli": "Run Claude CLI in a project directory to get started",
+    "unreadSessions_one": "{{count}} session with new activity",
+    "unreadSessions_other": "{{count}} sessions with new activity"
   },
   "app": {
     "title": "CloudCLI",

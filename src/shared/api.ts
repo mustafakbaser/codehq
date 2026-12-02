@@ -280,6 +280,9 @@ export const api = {
   pinnedSessions: (options: ApiRequestOptions = {}) => get('/api/providers/sessions/pinned', options),
   setSessionPinned: (sessionId: string, isPinned: boolean, options: ApiRequestOptions = {}) =>
     put(`/api/providers/sessions/${encodeURIComponent(sessionId)}/pin`, { isPinned }, options),
+  unreadSessions: () => get('/api/providers/sessions/unread'),
+  markSessionRead: (sessionId: string) =>
+    put(`/api/providers/sessions/${encodeURIComponent(sessionId)}/read`),
   recentConversations: ({ limit = 40, offset = 0 }: { limit?: number; offset?: number } = {}) =>
     get(`/api/providers/sessions/recent${query({ limit, offset })}`),
   providerSessionId: (sessionId: string) =>

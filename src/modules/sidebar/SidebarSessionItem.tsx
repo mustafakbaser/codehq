@@ -218,7 +218,10 @@ function SidebarSessionItem({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <div
-                  className="min-w-0 flex-1 truncate text-sm font-normal text-foreground"
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-sm text-foreground',
+                    showAttentionIndicator ? 'font-semibold' : 'font-normal',
+                  )}
                   title={sessionView.sessionName}
                 >
                   {sessionView.sessionName}
@@ -485,7 +488,10 @@ function SidebarSessionItem({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <div
-                  className="min-w-0 flex-1 truncate text-sm font-normal text-foreground"
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-sm text-foreground',
+                    showAttentionIndicator ? 'font-semibold' : 'font-normal',
+                  )}
                   title={sessionView.sessionName}
                   onDoubleClick={(event) => {
                     if (isSelecting || isEditing || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

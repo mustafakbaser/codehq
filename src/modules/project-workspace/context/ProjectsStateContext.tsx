@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 import { useProjectsState } from '@/modules/project-workspace/hooks/useProjectsState';
+import { useSessionReadSync } from '@/modules/project-workspace/hooks/useSessionReadSync';
 import type { IsSessionProcessing,ServerEvent } from '@/shared/types';
 
 type ProjectsState = ReturnType<typeof useProjectsState>;
@@ -73,6 +74,12 @@ export function ProjectsStateProvider({
     subscribe,
     isMobile,
     isSessionProcessing,
+  });
+
+  useSessionReadSync({
+    viewedSessionId: state.selectedSession?.id ?? sessionId ?? null,
+    subscribe,
+    onUnreadSessions: state.replaceSessionAttention,
   });
 
   const sidebarState = useMemo<ProjectSidebarState>(

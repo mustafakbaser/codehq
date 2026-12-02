@@ -117,6 +117,18 @@ function SidebarProjectItem({
   const sessionCountDisplay = getSessionCountDisplay(project, sessions);
   const sessionCountLabel = `${sessionCountDisplay} session${totalSessionCount === 1 ? '' : 's'}`;
   const taskStatus = getTaskIndicatorStatus(project, mcpServerStatus);
+  // An expanded project shows the marks on its rows, so only a collapsed one sums them up.
+  const unreadCount = isExpanded ? 0 : sessions.filter(
+    (session) => attentionSessionIds.has(session.id) && session.id !== selectedSession?.id,
+  ).length;
+  const unreadBadge = unreadCount > 0 && (
+    <span className="flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold tabular-nums text-amber-800 dark:text-amber-300">
+      <span aria-hidden="true">{unreadCount}</span>
+      <span className="sr-only">
+        {t('projects.unreadSessions', { count: unreadCount, defaultValue: '{{count}} sessions with new activity' })}
+      </span>
+    </span>
+  );
   const mobileRenameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -289,6 +301,8 @@ function SidebarProjectItem({
                       <Edit3 className="h-4 w-4 text-primary" />
                     </button>
 
+                    {unreadBadge}
+
                     <div className="flex h-6 w-6 items-center justify-center rounded-md bg-muted/30">
                       {isExpanded ? (
                         <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -431,6 +445,7 @@ function SidebarProjectItem({
                 >
                   <Trash2 className="h-3 w-3 text-red-600 dark:text-red-400" />
                 </div>
+                {unreadBadge}
                 {isExpanded ? (
                   <ChevronDown className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
                 ) : (

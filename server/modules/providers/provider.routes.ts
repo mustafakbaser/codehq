@@ -25,7 +25,7 @@ import { AppError, asyncHandler, createApiSuccessResponse, SIDE_QUESTION_ID_PATT
 
 const router = express.Router();
 
-function readPinUserId(req: Request): number {
+function readSessionUserId(req: Request): number {
   const userId = Number((req as Request & { user?: { id?: unknown } }).user?.id);
   if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new AppError('Authentication is required.', { code: 'UNAUTHORIZED', statusCode: 401 });
@@ -1001,14 +1001,14 @@ router.get(
 router.get(
   '/sessions/pinned',
   asyncHandler(async (req: Request, res: Response) => {
-    res.json(createApiSuccessResponse({ sessions: sessionsService.listPinnedSessions(readPinUserId(req)) }));
+    res.json(createApiSuccessResponse({ sessions: sessionsService.listPinnedSessions(readSessionUserId(req)) }));
   }),
 );
 
 router.put(
   '/sessions/:sessionId/pin',
   asyncHandler(async (req: Request, res: Response) => {
-    const userId = readPinUserId(req);
+    const userId = readSessionUserId(req);
     const sessionId = parseSessionId(req.params.sessionId);
     const isPinned: unknown = req.body?.isPinned;
     if (typeof isPinned !== 'boolean') {
@@ -1016,6 +1016,22 @@ router.put(
     }
     const sessions = sessionsService.setSessionPinned(userId, sessionId, isPinned);
     res.json(createApiSuccessResponse({ sessions }));
+  }),
+);
+
+router.get(
+  '/sessions/unread',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionIds = sessionsService.listUnreadSessionIds(readSessionUserId(req));
+    res.json(createApiSuccessResponse({ sessionIds }));
+  }),
+);
+
+router.put(
+  '/sessions/:sessionId/read',
+  asyncHandler(async (req: Request, res: Response) => {
+    sessionsService.markSessionRead(readSessionUserId(req), parseSessionId(req.params.sessionId));
+    res.status(204).end();
   }),
 );
 

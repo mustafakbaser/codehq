@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-import { projectsDb, sessionPinsDb, sessionsDb } from '@/modules/database/index.js';
+import { projectsDb, sessionPinsDb, sessionReadsDb, sessionsDb } from '@/modules/database/index.js';
 import { broadcastSessionUpserted, chatRunRegistry } from '@/modules/websocket/index.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { listBusyClaudeCliSessions } from '@/modules/providers/services/claude-cli-liveness.service.js';
@@ -419,6 +419,18 @@ export const sessionsService = {
     }
     sessionPinsDb.setPinned(userId, sessionId, isPinned);
     return this.listPinnedSessions(userId);
+  },
+
+  /** The sidebar restores its attention marks from this after a reload or on another device. */
+  listUnreadSessionIds(userId: number): string[] {
+    return sessionReadsDb.listUnreadSessionIds(userId);
+  },
+
+  /** Records that the user has seen everything the session holds right now. */
+  markSessionRead(userId: number, sessionId: string): void {
+    if (!sessionReadsDb.markRead(userId, sessionId)) {
+      throw new AppError('Session was not found.', { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+    }
   },
 
   /**

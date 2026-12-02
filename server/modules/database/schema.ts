@@ -279,6 +279,19 @@ CREATE TABLE IF NOT EXISTS session_pins (
 CREATE INDEX IF NOT EXISTS idx_session_pins_user_order ON session_pins(user_id, pin_id DESC);
 `;
 
+/** Database initialization and migrations create the per-user read marker of each session. */
+export const SESSION_READS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS session_reads (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    -- The session's own activity timestamp when it was last read, not a clock
+    -- reading, so a client with a wrong clock cannot hide or invent activity.
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, session_id)
+);
+CREATE INDEX IF NOT EXISTS idx_session_reads_session ON session_reads(session_id);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;

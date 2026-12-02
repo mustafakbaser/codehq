@@ -534,6 +534,15 @@ export function useProjectsState({
     });
   }, []);
 
+  /** Adopts the server's unread list, which also clears marks read on another device. */
+  const replaceSessionAttention = useCallback((sessionIds: string[]) => {
+    setAttentionSessionIds((previous) => (
+      previous.size === sessionIds.length && sessionIds.every((id) => previous.has(id))
+        ? previous
+        : new Set(sessionIds)
+    ));
+  }, []);
+
   const fetchProjects = useCallback(async ({ showLoadingState = true }: FetchProjectsOptions = {}) => {
     // Claimed before the request starts and read again in `finally`, so the
     // loading flag is only ever cleared by the response that actually wrote
@@ -1337,6 +1346,7 @@ export function useProjectsState({
     openSettings,
     fetchProjects,
     refreshProjectsSilently,
+    replaceSessionAttention,
     registerOptimisticSession,
     sidebarSharedProps,
     handleProjectSelect,
