@@ -25,7 +25,7 @@ export default function ContextNearlyFullNotice({ usage, onCompact }: ContextNea
       role="status"
       className="mx-auto mb-2 flex min-h-10 chat-content-width items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs text-foreground"
     >
-      <FoldVertical className="h-3.5 w-3.5 flex-shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+      <FoldVertical className="h-3.5 w-3.5 flex-shrink-0 text-amber-800 dark:text-amber-400" aria-hidden="true" />
       <span className="min-w-0 flex-1">{t('context.nearlyFull', { percent })}</span>
       {onCompact && (
         <button

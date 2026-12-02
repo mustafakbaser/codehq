@@ -282,7 +282,7 @@ export default function ImageMarkupDialog({ file, onClose, onSave }: ImageMarkup
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         wrapperClassName="z-[100]"
-        className="flex h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 sm:h-[min(90dvh,56rem)] sm:w-[min(94vw,72rem)] sm:rounded-xl sm:border"
+        className="flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden rounded-none border-0 sm:h-[min(90dvh,56rem)] sm:w-[min(94vw,72rem)] sm:rounded-xl sm:border"
       >
         <DialogTitle>{t('imageMarkup.title')}</DialogTitle>
         {image ? (

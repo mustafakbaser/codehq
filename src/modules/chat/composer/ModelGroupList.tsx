@@ -96,7 +96,7 @@ export default function ModelGroupList({
                 )}
                 <LLMProviderLogo provider={group.provider} className="h-3.5 w-3.5 shrink-0" />
                 {group.name}
-                <span className="ml-auto text-[10px] font-normal normal-case tracking-normal text-muted-foreground">
+                <span className="ml-auto text-[11px] font-normal normal-case tracking-normal text-muted-foreground">
                   {group.models.length}
                 </span>
               </button>
@@ -141,7 +141,7 @@ export default function ModelGroupList({
                       )}
                     </div>
                     {model.label !== model.value && (
-                      <div className="truncate font-mono text-[10px] text-muted-foreground">
+                      <div className="truncate font-mono text-[11px] text-muted-foreground">
                         {model.value}
                       </div>
                     )}

@@ -29,7 +29,7 @@ export default function QueuedMessageCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-primary/70">
             <span>{t('input.queue.label', { defaultValue: 'Queued' })}</span>
-            <span className="normal-case text-muted-foreground/60">
+            <span className="normal-case text-muted-foreground">
               · {t('input.queue.willSend', { defaultValue: 'Will send when this finishes' })}
             </span>
           </div>

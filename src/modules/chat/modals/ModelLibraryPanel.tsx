@@ -267,7 +267,7 @@ export default function ModelLibraryPanel({
               type="button"
               onClick={() => selectProvider(provider.id)}
               aria-pressed={selected}
-              className={`flex min-w-fit flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
+              className={`flex min-w-fit flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 selected
                   ? 'bg-background text-foreground shadow-sm ring-1 ring-border/70'
                   : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
@@ -394,7 +394,7 @@ export default function ModelLibraryPanel({
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground">Your models</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">Editable and stored in auth.db</p>
               </div>
-              <Badge variant="secondary" className="rounded-full text-[10px]">{customModels.length}</Badge>
+              <Badge variant="secondary" className="rounded-full text-[11px]">{customModels.length}</Badge>
             </div>
 
             <label className="mb-2 flex cursor-pointer items-start gap-3 rounded-2xl border border-border/70 bg-background/70 px-3 py-2.5">
@@ -436,7 +436,7 @@ export default function ModelLibraryPanel({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="truncate text-sm font-semibold text-foreground">{option.label}</p>
-                            <Badge className="rounded-full px-2 py-0 text-[9px]">Custom</Badge>
+                            <Badge className="rounded-full px-2 py-0 text-[11px]">Custom</Badge>
                           </div>
                           <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{option.value}</p>
                           {option.effort && option.effort.values.length > 0 && (
@@ -500,7 +500,7 @@ export default function ModelLibraryPanel({
                 <p className="mt-0.5 text-[11px] text-muted-foreground">Maintained by CodeHQ and read-only</p>
               </div>
               {!builtInModelsHidden && (
-                <Badge variant="secondary" className="rounded-full text-[10px]">{predefinedModels.length}</Badge>
+                <Badge variant="secondary" className="rounded-full text-[11px]">{predefinedModels.length}</Badge>
               )}
             </div>
             {builtInModelsHidden ? (
@@ -512,10 +512,10 @@ export default function ModelLibraryPanel({
               <div className="overflow-hidden rounded-2xl border border-border/70 bg-background/70">
                 {predefinedModels.map((option) => (
                   <div key={option.recordId ?? option.value} className="flex items-center gap-3 border-b border-border/60 px-3 py-2.5 last:border-b-0">
-                    <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                    <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium text-foreground">{option.label}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">{option.value}</p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">{option.value}</p>
                     </div>
                   </div>
                 ))}

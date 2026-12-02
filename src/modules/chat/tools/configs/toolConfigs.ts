@@ -220,7 +220,7 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
         primary: 'text-gray-700 dark:text-gray-300',
         background: '',
         border: 'border-gray-300 dark:border-gray-600',
-        icon: 'text-gray-500 dark:text-gray-400'
+        icon: 'text-muted-foreground'
       }
     },
     result: {
@@ -310,10 +310,10 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
       action: 'jump-to-results',
       colorScheme: {
         primary: 'text-gray-700 dark:text-gray-300',
-        secondary: 'text-gray-500 dark:text-gray-400',
+        secondary: 'text-muted-foreground',
         background: '',
         border: 'border-gray-400 dark:border-gray-500',
-        icon: 'text-gray-500 dark:text-gray-400'
+        icon: 'text-muted-foreground'
       }
     },
     result: {
@@ -343,10 +343,10 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
       action: 'jump-to-results',
       colorScheme: {
         primary: 'text-gray-700 dark:text-gray-300',
-        secondary: 'text-gray-500 dark:text-gray-400',
+        secondary: 'text-muted-foreground',
         background: '',
         border: 'border-gray-400 dark:border-gray-500',
-        icon: 'text-gray-500 dark:text-gray-400'
+        icon: 'text-muted-foreground'
       }
     },
     result: {
@@ -414,7 +414,7 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
       getValue: () => 'reading list',
       action: 'none',
       colorScheme: {
-        primary: 'text-gray-500 dark:text-gray-400',
+        primary: 'text-muted-foreground',
         border: 'border-violet-400 dark:border-violet-500'
       }
     },
@@ -489,7 +489,7 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
       getValue: () => 'listing tasks',
       action: 'none',
       colorScheme: {
-        primary: 'text-gray-500 dark:text-gray-400',
+        primary: 'text-muted-foreground',
         border: 'border-violet-400 dark:border-violet-500',
         icon: 'text-violet-500 dark:text-violet-400'
       }

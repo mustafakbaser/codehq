@@ -45,7 +45,7 @@ type ComposerSendMenuProps = {
  */
 function ShortcutHint({ children }: { children: string }) {
   return (
-    <kbd className="hidden rounded border border-border/60 px-1 text-[10px] text-muted-foreground/70 [@media(hover:hover)_and_(pointer:fine)]:inline-block">
+    <kbd className="hidden rounded border border-border/60 px-1 text-[11px] text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:inline-block">
       {children}
     </kbd>
   );
