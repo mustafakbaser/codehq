@@ -165,7 +165,9 @@
       "title": "Etkinlik Türleri",
       "actionRequired": "Aksiyon gerekli",
       "stop": "Çalıştırma durduruldu",
-      "error": "Çalıştırma başarısız"
+      "error": "Çalıştırma başarısız",
+      "cliTurns": "Terminal veya editördeki Claude turları",
+      "cliTurnsHint": "Bu uygulamanın dışında biten ya da yanıtını bekleyen uzun turları bildirir."
     },
     "webhook": {
       "title": "Webhook",

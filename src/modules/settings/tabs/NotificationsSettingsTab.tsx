@@ -287,6 +287,30 @@ export default function NotificationsSettingsTab({
             />
             {t('notifications.events.error')}
           </label>
+
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={notificationPreferences.events.cliTurns}
+                onChange={(event) =>
+                  onNotificationPreferencesChange({
+                    ...notificationPreferences,
+                    events: {
+                      ...notificationPreferences.events,
+                      cliTurns: event.target.checked,
+                    },
+                  })
+                }
+                aria-describedby="cli-turns-hint"
+                className="h-4 w-4"
+              />
+              {t('notifications.events.cliTurns')}
+            </label>
+            <p id="cli-turns-hint" className="pl-6 text-sm text-muted-foreground">
+              {t('notifications.events.cliTurnsHint')}
+            </p>
+          </div>
         </div>
       </div>
 

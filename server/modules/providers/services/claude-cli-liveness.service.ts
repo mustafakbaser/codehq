@@ -3,14 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 /**
- * One Claude CLI process that is currently producing a response.
+ * One live Claude CLI process and what it reports doing.
  *
  * `providerSessionId` is Claude's own session id, which is what the registry
- * records; callers map it onto an app session themselves.
+ * records; callers map it onto an app session themselves. `status` is passed
+ * through as written: `busy` (producing a response), `waiting` (blocked on an
+ * answer), `shell` and `idle` are known today, and the CLI may add more.
  */
 type LiveClaudeCliSession = {
   providerSessionId: string;
   startedAt: number;
+  status: string;
 };
 
 /**
@@ -63,8 +66,8 @@ async function isRecordedProcessAlive(pid: number, procStart: unknown): Promise<
   }
 }
 
-/** Reads one registry file, returning null for anything that is not a live busy session. */
-async function readLiveBusySession(filePath: string): Promise<LiveClaudeCliSession | null> {
+/** Reads one registry file, returning null for anything that is not a live session. */
+async function readLiveSession(filePath: string): Promise<LiveClaudeCliSession | null> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await fsp.readFile(filePath, 'utf8'));
@@ -81,7 +84,7 @@ async function readLiveBusySession(filePath: string): Promise<LiveClaudeCliSessi
 
   const providerSessionId = typeof record.sessionId === 'string' ? record.sessionId : '';
   const pid = typeof record.pid === 'number' ? record.pid : NaN;
-  if (!providerSessionId || !Number.isInteger(pid) || pid <= 0 || record.status !== 'busy') {
+  if (!providerSessionId || !Number.isInteger(pid) || pid <= 0 || typeof record.status !== 'string') {
     return null;
   }
 
@@ -90,7 +93,30 @@ async function readLiveBusySession(filePath: string): Promise<LiveClaudeCliSessi
   }
 
   const startedAt = typeof record.startedAt === 'number' ? record.startedAt : Date.now();
-  return { providerSessionId, startedAt };
+  return { providerSessionId, startedAt, status: record.status };
+}
+
+/**
+ * Lists every live Claude CLI session with its status.
+ *
+ * Used by the terminal turn notifications to see a turn end or start waiting.
+ */
+export async function listLiveClaudeCliSessions(): Promise<LiveClaudeCliSession[]> {
+  let entries: string[];
+  try {
+    entries = await fsp.readdir(registryDirectory());
+  } catch {
+    // No registry directory at all is the normal case for an install that has
+    // never run the CLI, and an unreadable one is not worth failing a poll for.
+    return [];
+  }
+
+  const registryFiles = entries.filter((entry) => entry.endsWith('.json')).slice(0, MAX_REGISTRY_FILES);
+  const sessions = await Promise.all(
+    registryFiles.map((entry) => readLiveSession(path.join(registryDirectory(), entry))),
+  );
+
+  return sessions.filter((session): session is LiveClaudeCliSession => session !== null);
 }
 
 /**
@@ -103,19 +129,5 @@ async function readLiveBusySession(filePath: string): Promise<LiveClaudeCliSessi
  * is recomputed on every read instead of being cached or persisted.
  */
 export async function listBusyClaudeCliSessions(): Promise<LiveClaudeCliSession[]> {
-  let entries: string[];
-  try {
-    entries = await fsp.readdir(registryDirectory());
-  } catch {
-    // No registry directory at all is the normal case for an install that has
-    // never run the CLI, and an unreadable one is not worth failing a poll for.
-    return [];
-  }
-
-  const registryFiles = entries.filter((entry) => entry.endsWith('.json')).slice(0, MAX_REGISTRY_FILES);
-  const sessions = await Promise.all(
-    registryFiles.map((entry) => readLiveBusySession(path.join(registryDirectory(), entry))),
-  );
-
-  return sessions.filter((session): session is LiveClaudeCliSession => session !== null);
+  return (await listLiveClaudeCliSessions()).filter((session) => session.status === 'busy');
 }

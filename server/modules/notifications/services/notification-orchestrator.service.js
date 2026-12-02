@@ -46,6 +46,13 @@ function isDuplicate(event) {
   return false;
 }
 
+/**
+ * @param {{
+ *   provider: string, sessionId?: string | null, kind?: string, code?: string,
+ *   meta?: Record<string, unknown>, severity?: string, dedupeKey?: string | null,
+ *   requiresUserAction?: boolean,
+ * }} input
+ */
 function createNotificationEvent({
   provider,
   sessionId = null,
@@ -259,6 +266,12 @@ function notifyUserIfEnabled({ userId, event }) {
   }
 }
 
+/**
+ * @param {{
+ *   userId: number | string | null, provider: string, sessionId?: string | null,
+ *   stopReason?: string, sessionName?: string | null,
+ * }} input
+ */
 function notifyRunStopped({ userId, provider, sessionId = null, stopReason = 'completed', sessionName = null }) {
   notifyUserIfEnabled({
     userId,

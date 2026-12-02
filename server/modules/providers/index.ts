@@ -19,6 +19,9 @@ export { reapOrphanedOpenCodeServers } from './list/opencode/opencode-runtime.pr
 // the same Codex install that chats run.
 export { resolveCodexCommandLine } from './list/codex/codex-cli.js';
 
+// initializeClaudeCliTurnNotifications: used by the server entrypoint to report turns that end or wait in a terminal.
+export { initializeClaudeCliTurnNotifications } from './services/claude-cli-turn-notifications.service.js';
+
 export { initializeSessionsWatcher } from './services/sessions-watcher.service.js';
 export { closeSessionsWatcher } from './services/sessions-watcher.service.js';
 

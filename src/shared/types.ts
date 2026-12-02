@@ -1554,6 +1554,8 @@ export type NotificationPreferencesState = {
     actionRequired: boolean;
     stop: boolean;
     error: boolean;
+    /** Opt-in: turns run in a terminal or editor rather than in this app. */
+    cliTurns: boolean;
   };
 };
 

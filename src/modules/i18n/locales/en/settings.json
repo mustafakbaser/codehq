@@ -168,7 +168,9 @@
       "title": "Event Types",
       "actionRequired": "Action required",
       "stop": "Run stopped",
-      "error": "Run failed"
+      "error": "Run failed",
+      "cliTurns": "Claude turns in a terminal or editor",
+      "cliTurnsHint": "Reports long turns that finish, or wait for your answer, outside this app."
     },
     "webhook": {
       "title": "Webhook",

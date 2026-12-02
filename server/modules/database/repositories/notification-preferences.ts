@@ -18,6 +18,8 @@ type NotificationPreferences = {
     actionRequired: boolean;
     stop: boolean;
     error: boolean;
+    /** Opt-in: turns run in a terminal or editor rather than in this app. */
+    cliTurns: boolean;
   };
 };
 
@@ -32,6 +34,7 @@ const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     actionRequired: true,
     stop: true,
     error: true,
+    cliTurns: false,
   },
 };
 
@@ -57,6 +60,7 @@ function normalizeNotificationPreferences(value: unknown): NotificationPreferenc
       actionRequired: source.events?.actionRequired !== false,
       stop: source.events?.stop !== false,
       error: source.events?.error !== false,
+      cliTurns: source.events?.cliTurns === true,
     },
   };
 }
