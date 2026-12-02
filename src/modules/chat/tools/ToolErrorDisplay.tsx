@@ -33,7 +33,7 @@ export const ToolErrorDisplay: React.FC<ToolErrorDisplayProps> = ({ content, lab
   return (
     <div
       className={cn(
-        'mt-2 overflow-hidden rounded-lg border border-red-500/30 bg-red-50/50 transition-all duration-200 dark:bg-red-950/10',
+        'mt-2 overflow-hidden rounded-lg border border-red-500/30 bg-red-50/50 transition duration-200 dark:bg-red-950/10',
         open && 'shadow-sm',
       )}
     >

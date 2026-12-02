@@ -1,7 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { cn } from '@/shared/utils';
+
+/** Set when a tooltip closes, so moving along a toolbar does not wait again for each one. */
+let lastClosedAt = 0;
+const SKIP_DELAY_WINDOW_MS = 400;
+const VIEWPORT_MARGIN = 8;
 
 type TooltipPosition = 'top' | 'bottom' | 'left' | 'right';
 
@@ -92,14 +97,23 @@ export function Tooltip({
 
   const handleMouseEnter = () => {
     clearTooltipTimer();
+    const wait = Date.now() - lastClosedAt < SKIP_DELAY_WINDOW_MS ? 0 : delay;
     timeoutRef.current = window.setTimeout(() => {
       setIsVisible(true);
-    }, delay);
+    }, wait);
   };
 
-  const handleMouseLeave = () => {
+  const hide = () => {
     clearTooltipTimer();
-    setIsVisible(false);
+    setIsVisible((wasVisible) => {
+      if (wasVisible) lastClosedAt = Date.now();
+      return false;
+    });
+  };
+
+  // Only for keyboard focus: a click already shows what the control does.
+  const handleFocus = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (event.target.matches(':focus-visible')) setIsVisible(true);
   };
 
   const handleTouchStart = () => {
@@ -163,6 +177,19 @@ export function Tooltip({
     };
   }, [isVisible, updateTooltipPosition]);
 
+  // Shift a tooltip that would leave the screen back inside it. Written to the
+  // element, not to state: it only corrects the position just rendered.
+  useLayoutEffect(() => {
+    const tooltip = tooltipRef.current;
+    if (!tooltip || !tooltipStyle) return;
+    tooltip.style.translate = '0px';
+    const rect = tooltip.getBoundingClientRect();
+    const shift = rect.left < VIEWPORT_MARGIN
+      ? VIEWPORT_MARGIN - rect.left
+      : Math.min(0, window.innerWidth - VIEWPORT_MARGIN - rect.right);
+    tooltip.style.translate = `${shift}px`;
+  }, [tooltipStyle]);
+
   if (!content) {
     return <>{children}</>;
   }
@@ -172,7 +199,9 @@ export function Tooltip({
       ref={containerRef}
       className="relative inline-block"
       onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onMouseLeave={hide}
+      onFocus={handleFocus}
+      onBlur={hide}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
@@ -181,10 +210,11 @@ export function Tooltip({
       {isVisible && typeof document !== 'undefined' && createPortal(
         <div
           ref={tooltipRef}
+          role="tooltip"
           style={tooltipStyle || { position: 'fixed', top: '-9999px', left: '-9999px', opacity: 0 }}
           className={cn(
             'px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-100 dark:text-gray-900 rounded shadow-lg whitespace-nowrap pointer-events-none',
-            'animate-in fade-in-0 zoom-in-95 duration-200',
+            'animate-popover-show',
             className
           )}
         >

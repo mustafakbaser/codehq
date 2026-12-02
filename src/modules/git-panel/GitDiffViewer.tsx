@@ -54,7 +54,7 @@ export default function GitDiffViewer({ diff, isMobile, wrapText }: GitDiffViewe
           } ${isAddition ? 'bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-300' :
             isDeletion ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300' :
               isHeader ? 'bg-primary/5 text-primary' :
-                'text-muted-foreground/70'
+                'text-muted-foreground'
           }`}
       >
         {line}

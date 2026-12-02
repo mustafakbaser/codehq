@@ -26,8 +26,8 @@ const providerCards = [
   {
     provider: 'codex' as const,
     title: 'OpenAI Codex',
-    connectedClassName: 'bg-gray-100 dark:bg-gray-800/50 border-gray-300 dark:border-gray-600',
-    iconContainerClassName: 'bg-gray-100 dark:bg-gray-800',
+    connectedClassName: 'bg-gray-100 dark:bg-gray-800/50 border-input',
+    iconContainerClassName: 'bg-muted',
     loginButtonClassName: 'bg-gray-800 hover:bg-gray-900 dark:bg-gray-700 dark:hover:bg-gray-600',
   },
   {

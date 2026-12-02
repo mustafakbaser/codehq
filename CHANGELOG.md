@@ -2,6 +2,22 @@
 
 All notable changes to CodeHQ are documented in this file. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.1.0 (2026-12-02)
+
+### Improvements
+
+* **ui:** readable contrast for text, buttons and code in both themes
+* **ui:** layouts fit phones from 320 px, tablets and landscape without clipped controls
+* **ui:** names, keyboard access and visible focus for controls that lacked them
+* **ui:** consistent press feedback, easing and reduced-motion behavior
+* **ui:** pinch zoom works again
+
+### Bug Fixes
+
+* **settings:** opening the dialog no longer saves anything or announces a save
+* **ui:** controls revealed on hover can be reached on touch screens and with the keyboard
+* **chat:** the composer placeholder no longer looks like entered text in the dark theme
+
 ## 1.0.0 (2026-12-02)
 
 First release under the name CodeHQ, based on CloudCLI UI 1.37.11 plus the changes merged upstream until 2026-12-01.

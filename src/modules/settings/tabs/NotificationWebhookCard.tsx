@@ -81,7 +81,7 @@ export default function NotificationWebhookCard() {
         // Without the stored destination there is nothing to edit: a Save here
         // would overwrite it.
         errorMessageKey ? (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
             {t(`notifications.webhook.errors.${errorMessageKey}`)}
           </p>
         ) : (
@@ -143,7 +143,7 @@ export default function NotificationWebhookCard() {
             </div>
 
             {errorMessageKey && (
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              <p role="alert" className="text-sm text-red-700 dark:text-red-400">
                 {t(`notifications.webhook.errors.${errorMessageKey}`)}
               </p>
             )}
@@ -216,7 +216,7 @@ export default function NotificationWebhookCard() {
                     data-testid="notification-webhook-status"
                     className={`min-w-0 text-sm ${
                       webhook.lastDelivery && !webhook.lastDelivery.ok
-                        ? 'text-red-600 dark:text-red-400'
+                        ? 'text-red-700 dark:text-red-400'
                         : 'text-muted-foreground'
                     }`}
                   >

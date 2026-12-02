@@ -69,6 +69,11 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // theme had been fetched — writing this device's system default over the
   // theme the user actually chose on another one.
   useEffect(() => {
+    // Every colored element would otherwise fade at once and smear the switch.
+    const freeze = document.createElement('style');
+    freeze.textContent = '*,*::before,*::after{transition:none !important}';
+    document.head.appendChild(freeze);
+
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
 
@@ -96,6 +101,14 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         themeColorMeta.setAttribute('content', '#f6f4ef'); // Light background color (warm cream)
       }
     }
+
+    // Reading a style applies the new colors before transitions come back.
+    void window.getComputedStyle(document.documentElement).opacity;
+    const frame = window.requestAnimationFrame(() => freeze.remove());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      freeze.remove();
+    };
   }, [isDarkMode]);
 
   // Listen for system theme changes

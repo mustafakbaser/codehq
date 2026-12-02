@@ -1,4 +1,7 @@
 {
+  "markdown": {
+    "table": "Tablo"
+  },
   "codeBlock": {
     "copy": "Kopyala",
     "copied": "Kopyalandı",

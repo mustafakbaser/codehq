@@ -121,7 +121,13 @@
       "closePanel": "Kısayol panelini kapat",
       "openPanel": "Kısayol panelini aç"
     },
-    "paste": "Yapıştır"
+    "paste": "Yapıştır",
+    "arrows": {
+      "up": "Yukarı ok",
+      "down": "Aşağı ok",
+      "left": "Sol ok",
+      "right": "Sağ ok"
+    }
   },
   "mainTabs": {
     "label": "Ayarlar",
@@ -343,8 +349,8 @@
     "bearerTokenEnvVar": "Bearer Token Ortam Değişkeni"
   },
   "saveStatus": {
-    "success": "Ayarlar başarıyla kaydedildi!",
-    "error": "Ayarlar kaydedilemedi",
+    "success": "Ayarlar kaydedildi",
+    "error": "Ayarlar kaydedilemedi. Bağlantını kontrol edip tekrar dene.",
     "saving": "Kaydediliyor..."
   },
   "footerActions": {

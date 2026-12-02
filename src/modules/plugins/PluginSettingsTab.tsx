@@ -197,7 +197,7 @@ function ServerDot({ running, t }: { running: boolean; t: any }) {
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
         <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
       </span>
-      <span className="font-mono text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+      <span className="font-mono text-[11px] uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
         {t('pluginSettings.runningStatus')}
       </span>
     </span>
@@ -260,10 +260,10 @@ function PluginCard({
                 <span className="text-sm font-semibold leading-none text-foreground">
                   {plugin.displayName}
                 </span>
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                   v{plugin.version}
                 </span>
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                   {plugin.slot}
                 </span>
                 <ServerDot running={!!plugin.serverRunning} t={t} />
@@ -275,7 +275,7 @@ function PluginCard({
               )}
               <div className="mt-1 flex items-center gap-3">
                 {plugin.author && (
-                  <span className="text-xs text-muted-foreground/60">
+                  <span className="text-xs text-muted-foreground">
                     {plugin.author}
                   </span>
                 )}
@@ -284,7 +284,7 @@ function PluginCard({
                     href={plugin.repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
                   >
                     <GitBranch className="h-3 w-3" />
                     <span className="max-w-[200px] truncate">
@@ -331,7 +331,7 @@ function PluginCard({
         {/* Confirm uninstall banner */}
         {confirmingUninstall && (
           <div className="mt-3 flex items-center justify-between gap-3 rounded border border-red-200 bg-red-50 px-3 py-2 dark:border-red-800/50 dark:bg-red-950/30">
-            <span className="text-sm text-red-600 dark:text-red-400">
+            <span className="text-sm text-red-700 dark:text-red-400">
               {t('pluginSettings.confirmUninstallMessage', { name: plugin.displayName })}
             </span>
             <div className="flex gap-1.5">
@@ -379,7 +379,7 @@ function RecommendationSection({
         <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {title}
         </h4>
-        <p className="mt-0.5 text-xs text-muted-foreground/70">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {description}
         </p>
       </div>
@@ -410,7 +410,7 @@ function PluginRecommendationCard({
   const iconClass = isOfficial ? 'text-blue-500' : 'text-amber-500';
 
   return (
-    <div className={`relative flex overflow-hidden rounded-lg border border-dashed border-border bg-card transition-all duration-200 ${hoverClass}`}>
+    <div className={`relative flex overflow-hidden rounded-lg border border-dashed border-border bg-card transition duration-200 ${hoverClass}`}>
       <div className={`w-[3px] flex-shrink-0 ${accentClass}`} />
       <div className="min-w-0 flex-1 p-4">
         <div className="flex items-start justify-between gap-3">
@@ -423,7 +423,7 @@ function PluginRecommendationCard({
                 <span className="text-sm font-semibold leading-none text-foreground">
                   {t(`pluginSettings.${recommendation.translationKey}.name`)}
                 </span>
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                   {t('pluginSettings.tab')}
                 </span>
               </div>
@@ -434,7 +434,7 @@ function PluginRecommendationCard({
                 href={recommendation.repoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
+                className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
               >
                 <GitBranch className="h-3 w-3" />
                 {repoSlug(recommendation.repoUrl)}
@@ -584,7 +584,7 @@ export default function PluginSettingsTab() {
 
       {/* Install from Git — compact */}
       <div className="flex items-center gap-0 overflow-hidden rounded-lg border border-border bg-card">
-        <span className="flex-shrink-0 pl-3 pr-1 text-muted-foreground/40">
+        <span className="flex-shrink-0 pl-3 pr-1 text-muted-foreground">
           <GitBranch className="h-3.5 w-3.5" />
         </span>
         <input
@@ -596,7 +596,7 @@ export default function PluginSettingsTab() {
           }}
           placeholder={t('pluginSettings.installPlaceholder')}
           aria-label={t('pluginSettings.installAriaLabel')}
-          className="flex-1 bg-transparent px-2 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none"
+          className="flex-1 bg-transparent px-2 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           onKeyDown={(e) => {
             if (e.key === 'Enter') void handleInstall();
           }}
@@ -618,7 +618,7 @@ export default function PluginSettingsTab() {
         <p className="-mt-4 text-sm text-red-500">{installError}</p>
       )}
 
-      <p className="-mt-4 flex items-start gap-1.5 text-xs leading-snug text-muted-foreground/50">
+      <p className="-mt-4 flex items-start gap-1.5 text-xs leading-snug text-muted-foreground">
         <ShieldAlert className="mt-px h-3 w-3 flex-shrink-0" />
         <span>
           {t('pluginSettings.securityWarning')}
@@ -673,8 +673,8 @@ export default function PluginSettingsTab() {
 
       {/* Starter plugin */}
       <div className="flex items-center justify-center gap-3 border-t border-border/50 pt-2">
-        <BookOpen className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground/40" />
-        <span className="text-xs text-muted-foreground/60">
+        <BookOpen className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+        <span className="text-xs text-muted-foreground">
           {t('pluginSettings.starterPluginLabel')}
         </span>
         <span className="text-muted-foreground/20">·</span>
@@ -682,7 +682,7 @@ export default function PluginSettingsTab() {
           href={STARTER_PLUGIN_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {t('pluginSettings.starter')} <ExternalLink className="h-2.5 w-2.5" />
         </a>
@@ -691,7 +691,7 @@ export default function PluginSettingsTab() {
           href="https://cloudcli.ai/docs/plugin-overview"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {t('pluginSettings.docs')} <ExternalLink className="h-2.5 w-2.5" />
         </a>

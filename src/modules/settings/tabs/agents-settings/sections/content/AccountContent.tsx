@@ -41,9 +41,9 @@ const agentConfig: Record<AgentProvider, AgentVisualConfig> = {
   codex: {
     name: 'Codex',
     bgClass: 'bg-muted/50',
-    borderClass: 'border-gray-300 dark:border-gray-600',
-    textClass: 'text-gray-900 dark:text-gray-100',
-    subtextClass: 'text-gray-700 dark:text-gray-300',
+    borderClass: 'border-input',
+    textClass: 'text-foreground',
+    subtextClass: 'text-foreground',
     buttonClass: 'bg-gray-800 hover:bg-gray-900 active:bg-gray-950 dark:bg-gray-700 dark:hover:bg-gray-600 dark:active:bg-gray-500',
   },
   opencode: {
@@ -84,7 +84,7 @@ function SubscriptionOverrideNotice({ override }: SubscriptionOverrideNoticeProp
       className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-900/30"
     >
       <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-800 dark:text-amber-400" />
         <div className="space-y-1 text-sm text-amber-900 dark:text-amber-100">
           <div className="font-medium">{t('agents.subscriptionOverride.title')}</div>
           <p>{description}</p>
@@ -188,7 +188,7 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
 
           {authStatus.error && (
             <div className="border-t border-border/50 pt-4">
-              <div className="text-sm text-red-600 dark:text-red-400">
+              <div className="text-sm text-red-700 dark:text-red-400">
                 {t('agents.error', { error: authStatus.error })}
               </div>
             </div>

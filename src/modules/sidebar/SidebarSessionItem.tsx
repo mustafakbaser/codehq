@@ -192,7 +192,7 @@ function SidebarSessionItem({
           className={cn(
             treeRow
               ? 'mx-0.5 my-px rounded-md border border-transparent bg-transparent px-1.5 py-1 active:scale-[0.98] transition-colors duration-150 relative'
-              : 'mx-3 my-0.5 rounded-md bg-card border p-2 active:scale-[0.98] transition-all duration-150 relative',
+              : 'mx-3 my-0.5 rounded-md bg-card border p-2 active:scale-[0.98] transition duration-150 relative',
             isSelected ? 'bg-primary/5 border-primary/20' : '',
             !treeRow && (!isSelected && isProcessing
               ? 'border-border/60 bg-muted/20'
@@ -275,7 +275,7 @@ function SidebarSessionItem({
           <DialogContent
             aria-describedby="mobile-session-options-description"
             animationClassName="animate-bottom-sheet-content-show motion-reduce:animate-none"
-            className="bottom-0 left-0 top-auto max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 px-4 pb-safe-area-inset-bottom pt-3"
+            className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 px-4 pb-safe-area-inset-bottom pt-3"
           >
             <DialogTitle>{t('sessionOptions.title')}</DialogTitle>
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-muted-foreground/30" aria-hidden="true" />
@@ -446,7 +446,7 @@ function SidebarSessionItem({
             buttonVariants({ variant: 'ghost' }),
             treeRow
               ? 'h-auto w-full justify-start rounded-md border border-transparent bg-transparent px-1.5 py-1 text-left font-normal transition-colors duration-150'
-              : 'h-auto w-full justify-start rounded-md border bg-card p-2 text-left font-normal transition-all duration-150',
+              : 'h-auto w-full justify-start rounded-md border bg-card p-2 text-left font-normal transition duration-150',
             isSelecting ? 'pr-2' : pins ? 'pr-[4.5rem]' : 'pr-11',
             isSelected ? 'border-primary/20 bg-primary/5' : 'border-border/30',
             !treeRow && (!isSelected && isProcessing
@@ -535,7 +535,7 @@ function SidebarSessionItem({
 
         {!isSelecting && (
           <SessionOptions
-            className="absolute right-2 top-1/2 -translate-y-1/2 transform transition-all duration-200"
+            className="absolute right-2 top-1/2 -translate-y-1/2 transform transition duration-200"
             sessionId={session.id}
             sessionName={sessionView.sessionName}
             provider={session.__provider}

@@ -141,7 +141,8 @@
     "filesSelected_one": "{{count}} dosya seçildi",
     "filesSelected_other": "{{count}} dosya seçildi",
     "committing": "Kaydediliyor...",
-    "commit": "Kaydet"
+    "commit": "Kaydet",
+    "collapse": "Commit formunu gizle"
   },
   "item": {
     "collapseDiff": "Farkı daralt",

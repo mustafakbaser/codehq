@@ -1,4 +1,5 @@
 import { Bell, Bot, GitBranch, Info, Key, ListChecks, Mic, MonitorPlay, Palette, Puzzle } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/shared/utils';
@@ -32,12 +33,20 @@ const NAV_ITEMS: NavItem[] = [
 /** Rendered by Settings to switch between the settings dialog's main sections. */
 export default function SettingsSidebar({ activeTab, onChange }: SettingsSidebarProps) {
   const { t } = useTranslation('settings');
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // The phone strip scrolls; the active section must not sit outside it.
+  useEffect(() => {
+    stripRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [activeTab]);
 
   return (
     <>
       {/* Desktop sidebar */}
       <aside className="hidden w-56 flex-shrink-0 border-r border-border bg-muted/30 md:flex md:flex-col">
-        <nav className="flex flex-col gap-1 p-3">
+        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -46,6 +55,7 @@ export default function SettingsSidebar({ activeTab, onChange }: SettingsSidebar
               <button
                 key={item.id}
                 onClick={() => onChange(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors duration-150',
                   isActive
@@ -62,7 +72,7 @@ export default function SettingsSidebar({ activeTab, onChange }: SettingsSidebar
       </aside>
 
       {/* Mobile horizontal nav — pill bar */}
-      <div className="flex-shrink-0 border-b border-border px-3 py-2 md:hidden">
+      <div ref={stripRef} className="flex-shrink-0 border-b border-border px-3 py-2 md:hidden">
         <PillBar className="scrollbar-hide w-full overflow-x-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -71,6 +81,7 @@ export default function SettingsSidebar({ activeTab, onChange }: SettingsSidebar
               <Pill
                 key={item.id}
                 isActive={activeTab === item.id}
+                aria-current={activeTab === item.id ? 'page' : undefined}
                 onClick={() => onChange(item.id)}
                 className="flex-shrink-0"
               >

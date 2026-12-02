@@ -20,7 +20,7 @@ export default function SessionPinButton({ sessionId, sessionName, t }: {
       type="button"
       className={cn(
         'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-        isPinned ? 'text-primary' : 'text-muted-foreground/50 hover:text-foreground',
+        isPinned ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
       )}
       title={label}
       aria-label={`${label}: ${sessionName}`}

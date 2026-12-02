@@ -1,4 +1,7 @@
 {
+  "markdown": {
+    "table": "Table"
+  },
   "codeBlock": {
     "copy": "Copy",
     "copied": "Copied",

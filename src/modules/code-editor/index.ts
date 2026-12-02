@@ -1,3 +1,4 @@
+export { codeMirrorDarkTheme } from '@/modules/code-editor/utils/codeMirrorDarkTheme';
 export { default as EditorSidebar } from '@/modules/code-editor/EditorSidebar';
 export { useEditorSidebar } from '@/modules/code-editor/hooks/useEditorSidebar';
 export { default as MarkdownPreview } from '@/modules/code-editor/markdown/MarkdownPreview';

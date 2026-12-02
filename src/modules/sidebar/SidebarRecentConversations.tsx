@@ -169,7 +169,7 @@ export default function SidebarRecentConversations({
           <span className="text-[11px] font-medium text-muted-foreground">
             {t('recent.title', 'Recent conversations')}
           </span>
-          <span className="text-[10px] tabular-nums text-muted-foreground/70">
+          <span className="text-[11px] tabular-nums text-muted-foreground">
             {!excludePinned ? total : Math.max(0, total - (pins?.sessions.length ?? 0))}
           </span>
         </div>
@@ -250,11 +250,11 @@ export default function SidebarRecentConversations({
                   >
                     {conversation.sessionTitle}
                   </span>
-                  <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] leading-3 text-muted-foreground">
+                  <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-3 text-muted-foreground">
                     <span className="truncate">{conversation.projectDisplayName}</span>
                     {isProcessing ? (
                       <>
-                        <span className="flex-shrink-0 text-muted-foreground/40">·</span>
+                        <span className="flex-shrink-0 text-muted-foreground">·</span>
                         <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
                           <Loader2 className="h-3 w-3 flex-shrink-0 animate-spin" />
                         </Tooltip>
@@ -263,7 +263,7 @@ export default function SidebarRecentConversations({
                       // No spinner: nothing is responding. The purple of the
                       // workflow and agent cards says what is still running.
                       <>
-                        <span className="flex-shrink-0 text-muted-foreground/40">·</span>
+                        <span className="flex-shrink-0 text-muted-foreground">·</span>
                         <Tooltip content={t('tooltips.backgroundWorkIndicator', 'Background work running')} position="top">
                           <span
                             role="status"
@@ -274,7 +274,7 @@ export default function SidebarRecentConversations({
                       </>
                     ) : age && (
                       <>
-                        <span className="flex-shrink-0 text-muted-foreground/40">·</span>
+                        <span className="flex-shrink-0 text-muted-foreground">·</span>
                         <time className="flex-shrink-0 tabular-nums" dateTime={conversation.lastActivity ?? undefined}>
                           {age}
                         </time>

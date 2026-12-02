@@ -141,7 +141,8 @@
     "filesSelected_one": "已选择 {{count}} 个文件",
     "filesSelected_other": "已选择 {{count}} 个文件",
     "committing": "正在提交…",
-    "commit": "提交"
+    "commit": "提交",
+    "collapse": "隐藏提交表单"
   },
   "item": {
     "collapseDiff": "折叠差异",

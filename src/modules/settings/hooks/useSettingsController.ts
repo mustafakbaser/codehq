@@ -143,6 +143,9 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
   ));
   const [codexPermissionMode, setCodexPermissionMode] = useState<CodexPermissionMode>('default');
 
+  // Counts finished loads, so auto-save can tell loaded values from edited ones.
+  const [loadVersion, setLoadVersion] = useState(0);
+  const isLoadingRef = useRef(true);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginProvider, setLoginProvider] = useState<ActiveLoginProvider>('');
   const {
@@ -152,6 +155,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
   } = useProviderAuthStatus();
 
   const loadSettings = useCallback(async () => {
+    isLoadingRef.current = true;
     try {
       const savedClaudeSettings = readUserPreference<ClaudeSettingsStorage>('claudePermissions', {});
       setClaudePermissions({
@@ -195,6 +199,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
       setCodexPermissionMode('default');
       setProjectSortOrder('name');
     }
+    setLoadVersion((version) => version + 1);
   }, []);
 
   const openLoginForProvider = useCallback((provider: AgentProvider) => {
@@ -298,23 +303,34 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     setNotificationSoundEnabled(notificationPreferences.channels.sound);
   }, [notificationPreferences.channels.sound]);
 
-  // Auto-save permissions and sort order with debounce
+  // What the dialog would write. Compared as text because every load creates
+  // equal but new objects, and loading is not a change worth saving.
+  const snapshot = JSON.stringify([
+    claudePermissions,
+    cursorPermissions,
+    codexPermissionMode,
+    notificationPreferences,
+    projectSortOrder,
+  ]);
+  const savedSnapshotRef = useRef<string | null>(null);
+  const baselineVersionRef = useRef(0);
   const autoSaveTimerRef = useRef<number | null>(null);
-  const isInitialLoadRef = useRef(true);
 
   useEffect(() => {
-    // Skip auto-save on initial load (settings are being loaded from the store)
-    if (isInitialLoadRef.current) {
-      isInitialLoadRef.current = false;
-      return;
+    // A finished load replaces the baseline; until then nothing is comparable.
+    if (baselineVersionRef.current !== loadVersion) {
+      baselineVersionRef.current = loadVersion;
+      savedSnapshotRef.current = snapshot;
+      isLoadingRef.current = false;
+      return undefined;
     }
-
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
+    if (isLoadingRef.current || savedSnapshotRef.current === null || savedSnapshotRef.current === snapshot) {
+      return undefined;
     }
 
     autoSaveTimerRef.current = window.setTimeout(() => {
-      saveSettings();
+      savedSnapshotRef.current = snapshot;
+      void saveSettings();
     }, 500);
 
     return () => {
@@ -322,7 +338,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
         window.clearTimeout(autoSaveTimerRef.current);
       }
     };
-  }, [saveSettings]);
+  }, [loadVersion, saveSettings, snapshot]);
 
   // Clear save status after 2 seconds
   useEffect(() => {
@@ -333,13 +349,6 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     const timer = window.setTimeout(() => setSaveStatus(null), 2000);
     return () => window.clearTimeout(timer);
   }, [saveStatus]);
-
-  // Reset initial load flag when settings dialog opens
-  useEffect(() => {
-    if (isOpen) {
-      isInitialLoadRef.current = true;
-    }
-  }, [isOpen]);
 
   useEffect(() => () => {
     if (closeTimerRef.current !== null) {

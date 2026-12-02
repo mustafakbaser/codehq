@@ -19,11 +19,11 @@ export default function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProp
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50">
               <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create AI-Generated Task</h3>
+            <h3 className="text-lg font-semibold text-foreground">Create AI-Generated Task</h3>
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+            className="grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <X className="h-5 w-5" />
           </button>
@@ -41,8 +41,8 @@ export default function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProp
                   Ask for a task in chat with context and requirements. TaskMaster can generate implementation-ready tasks.
                 </p>
                 <div className="rounded border border-blue-200 bg-white p-3 dark:border-blue-700 dark:bg-gray-800">
-                  <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">Example:</p>
-                  <p className="font-mono text-sm text-gray-900 dark:text-white">
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">Example:</p>
+                  <p className="font-mono text-sm text-foreground">
                     Please add a task for profile image uploads and include best-practice research.
                   </p>
                 </div>

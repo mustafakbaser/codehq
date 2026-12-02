@@ -263,7 +263,7 @@ export default function McpServerFormModal({
                 value={formData.jsonInput}
                 onChange={(event) => updateJsonInput(event.target.value)}
                 className={`w-full border px-3 py-2 ${
-                  jsonValidationError ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'
+                  jsonValidationError ? 'border-red-500' : 'border-input'
                 } rounded-lg bg-gray-50 font-mono text-sm text-gray-900 focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-800 dark:text-gray-100`}
                 rows={8}
                 placeholder={'{\n  "type": "stdio",\n  "command": "npx",\n  "args": ["@upstash/context7-mcp"]\n}'}

@@ -141,7 +141,8 @@
     "filesSelected_one": "{{count}} file selected",
     "filesSelected_other": "{{count}} files selected",
     "committing": "Committing...",
-    "commit": "Commit"
+    "commit": "Commit",
+    "collapse": "Hide commit form"
   },
   "item": {
     "collapseDiff": "Collapse diff",

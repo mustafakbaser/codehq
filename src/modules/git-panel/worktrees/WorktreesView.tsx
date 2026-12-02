@@ -97,7 +97,7 @@ function WorktreeRow({ worktree, isMobile, isBusy, onOpen, onMerge, onRemove }: 
             <span className="shrink-0 text-primary">↓{worktree.behind}</span>
           )}
           {worktree.changedFileCount > 0 && (
-            <span className="shrink-0 text-amber-600 dark:text-amber-400">
+            <span className="shrink-0 text-amber-800 dark:text-amber-400">
               {t('git:worktrees.changeCount', { count: worktree.changedFileCount })}
             </span>
           )}

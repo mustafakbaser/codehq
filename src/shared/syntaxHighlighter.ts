@@ -80,3 +80,35 @@ for (const [name, language] of Object.entries(LANGUAGES)) {
 }
 
 export const SyntaxHighlighter = PrismLight;
+
+/**
+ * The One Light/Dark token colors that miss 4.5:1 on the surfaces code is shown
+ * on, moved along lightness only so each token keeps its hue. Light values are
+ * measured on the muted surface, dark ones on One Dark's own background.
+ */
+const READABLE_COLORS: Record<string, string> = {
+  // One Light
+  'hsl(230, 4%, 64%)': 'hsl(230, 4%, 43%)',
+  'hsl(35, 99%, 36%)': 'hsl(35, 99%, 31%)',
+  'hsl(5, 74%, 59%)': 'hsl(5, 74%, 46%)',
+  'hsl(119, 34%, 47%)': 'hsl(119, 34%, 35%)',
+  'hsl(221, 87%, 60%)': 'hsl(221, 87%, 52%)',
+  'hsl(198, 99%, 37%)': 'hsl(198, 99%, 32%)',
+  'hsl(230, 1%, 62%)': 'hsl(230, 1%, 42%)',
+  // One Dark
+  'hsl(220, 10%, 40%)': 'hsl(220, 10%, 60%)',
+  'hsl(355, 65%, 65%)': 'hsl(355, 65%, 67%)',
+  'hsl(5, 48%, 51%)': 'hsl(5, 48%, 64%)',
+  'hsl(220, 9%, 55%)': 'hsl(220, 9%, 60%)',
+  'hsl(220, 14%, 45%)': 'hsl(220, 14%, 60%)',
+};
+
+/** Used by chat and code-editor to make a Prism theme's token colors readable. */
+export function withReadableTokens<Theme extends Record<string, { color?: unknown }>>(theme: Theme): Theme {
+  return Object.fromEntries(
+    Object.entries(theme).map(([selector, rule]) => {
+      const readable = typeof rule.color === 'string' ? READABLE_COLORS[rule.color] : undefined;
+      return [selector, readable ? { ...rule, color: readable } : rule];
+    }),
+  ) as Theme;
+}

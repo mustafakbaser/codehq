@@ -75,7 +75,7 @@ const getIndicatorConfig = (status: TaskIndicatorStatus): IndicatorConfig => {
 
   return {
     icon: X,
-    colorClassName: 'text-gray-400 dark:text-gray-500',
+    colorClassName: 'text-muted-foreground',
     backgroundClassName: 'bg-gray-50 dark:bg-gray-900',
     label: 'No TaskMaster',
     title: 'TaskMaster not configured',

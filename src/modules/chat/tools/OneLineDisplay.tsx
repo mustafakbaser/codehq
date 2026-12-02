@@ -75,7 +75,7 @@ export const OneLineDisplay: React.FC<OneLineDisplayProps> = ({
   const renderCopyButton = () => (
     <button
       onClick={handleAction}
-      className="ml-1 flex-shrink-0 text-muted-foreground/40 opacity-0 transition-all hover:text-muted-foreground group-hover:opacity-100"
+      className="ml-1 flex-shrink-0 text-muted-foreground opacity-0 transition hover:text-muted-foreground group-hover:opacity-100"
       title={t('chat:misc.copyToClipboard')}
       aria-label={t('chat:misc.copyToClipboard')}
     >
@@ -113,7 +113,7 @@ export const OneLineDisplay: React.FC<OneLineDisplayProps> = ({
         </div>
         {secondary && (
           <div className="ml-7 mt-1">
-            <span className="text-[11px] italic text-muted-foreground/60">
+            <span className="text-[11px] italic text-muted-foreground">
               {secondary}
             </span>
           </div>
@@ -128,7 +128,7 @@ export const OneLineDisplay: React.FC<OneLineDisplayProps> = ({
     return (
       <div className={`group flex items-center gap-1.5 border-l-2 ${colorScheme.border} my-0.5 py-0.5 pl-3`}>
         <span className="flex-shrink-0 text-xs text-muted-foreground">{label || toolName}</span>
-        <span className="text-[10px] text-muted-foreground/40">/</span>
+        <span className="text-[11px] text-muted-foreground">/</span>
         <button
           onClick={handleAction}
           className="truncate font-mono text-xs text-primary transition-colors hover:text-primary/80 hover:underline"
@@ -146,12 +146,12 @@ export const OneLineDisplay: React.FC<OneLineDisplayProps> = ({
     return (
       <div className={`group flex items-center gap-1.5 border-l-2 ${colorScheme.border} my-0.5 py-0.5 pl-3`}>
         <span className="flex-shrink-0 text-xs text-muted-foreground">{label || toolName}</span>
-        <span className="text-[10px] text-muted-foreground/40">/</span>
+        <span className="text-[11px] text-muted-foreground">/</span>
         <span className={`min-w-0 flex-1 truncate font-mono text-xs ${colorScheme.primary}`}>
           {value}
         </span>
         {secondary && (
-          <span className="flex-shrink-0 text-[11px] italic text-muted-foreground/60">
+          <span className="flex-shrink-0 text-[11px] italic text-muted-foreground">
             {secondary}
           </span>
         )}
@@ -180,7 +180,7 @@ export const OneLineDisplay: React.FC<OneLineDisplayProps> = ({
         <span className="flex-shrink-0 text-xs text-muted-foreground">{label || toolName}</span>
       )}
       {(icon || label || toolName) && (
-        <span className="text-[10px] text-muted-foreground/40">/</span>
+        <span className="text-[11px] text-muted-foreground">/</span>
       )}
       <span className={`font-mono text-xs ${wrapText ? 'whitespace-pre-wrap break-all' : 'truncate'} min-w-0 flex-1 ${colorScheme.primary}`}>
         {value}

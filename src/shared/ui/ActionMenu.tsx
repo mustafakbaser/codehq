@@ -178,17 +178,36 @@ export function ActionMenu({
     setMenuOpen(true);
   };
 
+  // Roving focus inside the menu, as its role promises.
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const menuItems = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'),
+    );
+    if (menuItems.length === 0) return;
+
+    event.preventDefault();
+    const current = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? menuItems.length - 1
+        : event.key === 'ArrowDown' ? (current + 1) % menuItems.length
+          : (current <= 0 ? menuItems.length : current) - 1;
+    menuItems[next]?.focus();
+  };
+
   const menu = isOpen && (!portal || portalPosition) && (
     <div
       ref={menuRef}
       id={menuId}
       role="menu"
       tabIndex={-1}
+      onKeyDown={handleMenuKeyDown}
       data-escape-layer
       className={cn(
         portal ? 'fixed z-[70]' : 'absolute top-full z-50 mt-2',
         'min-w-[220px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg',
-        'animate-in fade-in-0 zoom-in-95',
+        'animate-popover-show',
+        align === 'right' ? 'origin-top-right' : 'origin-top-left',
         !portal && (align === 'right' ? 'right-0' : 'left-0'),
         menuClassName,
       )}

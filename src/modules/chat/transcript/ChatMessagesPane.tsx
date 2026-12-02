@@ -207,7 +207,8 @@ function ChatMessagesPane({
               onLoadAll={loadAllMessages}
             />
           </div>
-          <div className="pointer-events-auto">
+          {/* Narrow panes have no margin for it beside the text; it sits above the transcript instead. */}
+          <div className="pointer-events-auto max-lg:hidden">
             <ChatExportMenu
               messages={chatMessages}
               sessionTitle={selectedSession?.summary || selectedSession?.title}
@@ -219,9 +220,21 @@ function ChatMessagesPane({
           </div>
         </div>
       )}
+      {chatMessages.length > 0 && (
+        <div className="mb-2 flex justify-end px-2 sm:px-4 lg:hidden">
+          <ChatExportMenu
+            messages={chatMessages}
+            sessionTitle={selectedSession?.summary || selectedSession?.title}
+            provider={provider}
+            selectedProject={selectedProject}
+            createDiff={createDiff}
+            onLoadFullTranscript={onLoadFullTranscript}
+          />
+        </div>
+      )}
       <div className="mx-auto w-full chat-content-width space-y-3 px-2 sm:space-y-4 sm:px-4">
       {(isLoadingSessionMessages || isProcessing) && chatMessages.length === 0 ? (
-        <div className="mt-8 text-center text-gray-500 dark:text-gray-400">
+        <div className="mt-8 text-center text-muted-foreground">
           <div className="flex items-center justify-center space-x-2">
             <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-gray-400" />
             <p>{t('session.loading.sessionMessages')}</p>
@@ -248,7 +261,7 @@ function ChatMessagesPane({
         <>
           {/* Loading indicator for older messages (hide when load-all is active) */}
           {isLoadingMoreMessages && !isLoadingAllMessages && !allMessagesLoaded && (
-            <div className="py-3 text-center text-gray-500 dark:text-gray-400">
+            <div className="py-3 text-center text-muted-foreground">
               <div className="flex items-center justify-center space-x-2">
                 <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-gray-400" />
                 <p className="text-sm">{t('session.loading.olderMessages')}</p>

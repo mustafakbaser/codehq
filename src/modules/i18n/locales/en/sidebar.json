@@ -234,5 +234,9 @@
       "unavailable": "{{provider}} session ID unavailable",
       "copy": "Copy {{provider}} session ID"
     }
+  },
+  "projectOptions": {
+    "title": "Project options",
+    "titleFor": "Project options for {{name}}"
   }
 }

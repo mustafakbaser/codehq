@@ -26,7 +26,7 @@ export default function SteeredMessageCard({ steer, providerLabel }: SteeredMess
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-primary/80">
             <span>{t('input.steer.label', { defaultValue: 'Steering' })}</span>
-            <span className="normal-case text-muted-foreground/70" role="status">
+            <span className="normal-case text-muted-foreground" role="status">
               · {steer.status === 'sending'
                 ? t('input.steer.sending', { defaultValue: 'Sending…' })
                 : t('input.steer.willRead', { provider: providerLabel, defaultValue: '{{provider}} reads it at its next tool call' })}

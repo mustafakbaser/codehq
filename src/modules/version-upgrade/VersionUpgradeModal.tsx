@@ -149,15 +149,15 @@ export function VersionUpgradeModal({
                             </svg>
                         </div>
                         <div>
-                            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('versionUpdate.title')}</h2>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                            <h2 className="text-lg font-semibold text-foreground">{t('versionUpdate.title')}</h2>
+                            <p className="text-sm text-muted-foreground">
                                 {releaseInfo?.title || t('versionUpdate.newVersionReady')}
                             </p>
                         </div>
                     </div>
                     <button
                         onClick={onClose}
-                        className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+                        className="grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                         <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -168,8 +168,8 @@ export function VersionUpgradeModal({
                 {/* Version Info */}
                 <div className="space-y-3">
                     <div className="flex items-center justify-between rounded-lg bg-gray-50 p-3 dark:bg-gray-700/50">
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('versionUpdate.currentVersion')}</span>
-                        <span className="font-mono text-sm text-gray-900 dark:text-white">{currentVersion}</span>
+                        <span className="text-sm font-medium text-foreground">{t('versionUpdate.currentVersion')}</span>
+                        <span className="font-mono text-sm text-foreground">{currentVersion}</span>
                     </div>
                     <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-700 dark:bg-blue-900/20">
                         <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('versionUpdate.latestVersion')}</span>
@@ -181,7 +181,7 @@ export function VersionUpgradeModal({
                 {releaseInfo?.body && (
                     <div className="space-y-3">
                         <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.whatsNew')}</h3>
+                            <h3 className="text-sm font-medium text-foreground">{t('versionUpdate.whatsNew')}</h3>
                             {releaseInfo?.htmlUrl && (
                                 <a
                                     href={releaseInfo.htmlUrl}
@@ -209,7 +209,7 @@ export function VersionUpgradeModal({
                 {/* Update Output */}
                 {(updateOutput || updateError) && (
                     <div className="space-y-2">
-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.updateProgress')}</h3>
+                        <h3 className="text-sm font-medium text-foreground">{t('versionUpdate.updateProgress')}</h3>
                         <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-4 dark:bg-gray-950">
                             <pre className="whitespace-pre-wrap font-mono text-xs text-green-400">{updateOutput}</pre>
                         </div>
@@ -231,13 +231,13 @@ export function VersionUpgradeModal({
                 {/* Upgrade Instructions */}
                 {!isUpdating && !updateOutput && (
                     <div className="space-y-3">
-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.manualUpgrade')}</h3>
+                        <h3 className="text-sm font-medium text-foreground">{t('versionUpdate.manualUpgrade')}</h3>
                         <div className="rounded-lg border bg-gray-100 p-3 dark:bg-gray-800">
-                            <code className="font-mono text-sm text-gray-800 dark:text-gray-200">
+                            <code className="font-mono text-sm text-foreground">
                                 {upgradeCommand}
                             </code>
                         </div>
-                        <p className="text-xs text-gray-600 dark:text-gray-400">
+                        <p className="text-xs text-muted-foreground">
                             {t('versionUpdate.manualUpgradeHint')}
                         </p>
                     </div>

@@ -39,8 +39,8 @@ const GAUGE_RADIUS = 8;
 const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
 const gaugeTone = (percent: number) => {
-  if (percent >= 90) return 'text-red-600 dark:text-red-400';
-  if (percent >= 75) return 'text-amber-600 dark:text-amber-400';
+  if (percent >= 90) return 'text-red-700 dark:text-red-400';
+  if (percent >= 75) return 'text-amber-800 dark:text-amber-400';
   return 'text-primary';
 };
 
@@ -111,7 +111,7 @@ function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
       <span className={cn('font-medium text-foreground', contextPercent !== null && 'hidden sm:inline')}>
         {formatTokenCount(usedTokens)}
       </span>
-      <span className="hidden text-muted-foreground/70 sm:inline">
+      <span className="hidden text-muted-foreground sm:inline">
         {contextPercent === null ? t('chat:misc.tokensLabel', { count: usedTokens }) : `${contextPercent}%`}
       </span>
     </button>

@@ -105,7 +105,8 @@
     "untitledSession": "Untitled Session",
     "projectFiles": "Project Files",
     "renameSessionHint": "{{title}} (double-click to rename)",
-    "renameSessionLabel": "Session title"
+    "renameSessionLabel": "Session title",
+    "openProjects": "Open projects"
   },
   "fileTree": {
     "loading": "Loading files...",
@@ -306,7 +307,8 @@
       "settings": "Settings",
       "updateAvailable": "Update available",
       "closeSidebar": "Close sidebar",
-      "resizeSidebar": "Resize sidebar"
+      "resizeSidebar": "Resize sidebar",
+      "sidebar": "Projects and sessions"
     },
     "startingUpdate": "Starting update...",
     "updateStartedRestarting": "Update started. The server appears to be restarting to apply it.",

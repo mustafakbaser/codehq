@@ -106,6 +106,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     const { open, onOpenChange, triggerRef } = useDialog();
     const contentRef = React.useRef<HTMLDivElement | null>(null);
     const previousFocusRef = React.useRef<HTMLElement | null>(null);
+    const titleId = React.useId();
 
     // Save the element that had focus before opening, restore on close
     React.useEffect(() => {
@@ -173,6 +174,16 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       }
     }, [open]);
 
+    // The title names the dialog unless the caller already did.
+    React.useEffect(() => {
+      const content = contentRef.current;
+      if (!open || !content || content.hasAttribute('aria-label') || content.hasAttribute('aria-labelledby')) return;
+      const title = content.querySelector<HTMLElement>('[data-dialog-title]');
+      if (!title) return;
+      title.id ||= titleId;
+      content.setAttribute('aria-labelledby', title.id);
+    }, [open, titleId]);
+
     if (!open) return null;
 
     return createPortal(
@@ -196,7 +207,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
           role="dialog"
           aria-modal="true"
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2',
+            'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain',
             'rounded-xl border bg-popover text-popover-foreground shadow-lg',
             animationClassName ?? 'animate-dialog-content-show',
             className
@@ -215,7 +226,7 @@ DialogContent.displayName = 'DialogContent';
 /** Accessible title of Dialog, used by the chat, command-palette, sidebar and skills modules. */
 export const DialogTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTMLHeadingElement>>(
   ({ className, ...props }, ref) => (
-    <h2 ref={ref} className={cn('sr-only', className)} {...props} />
+    <h2 ref={ref} data-dialog-title className={cn('sr-only', className)} {...props} />
   )
 );
 DialogTitle.displayName = 'DialogTitle';

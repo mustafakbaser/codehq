@@ -80,7 +80,7 @@ export default function ChatExportMenu({
       iconOnly
       label={t('export.trigger')}
       ariaLabel={t('export.trigger')}
-      triggerClassName="h-8 w-8 rounded-lg border border-border/50 text-muted-foreground hover:bg-accent hover:text-foreground"
+      triggerClassName="h-9 w-9 rounded-lg border border-border/50 bg-background/80 text-muted-foreground backdrop-blur-sm hover:bg-accent hover:text-foreground"
       menuClassName="w-[260px] rounded-xl p-1.5 shadow-xl"
       header={(
         <div className="space-y-1.5 border-b border-border px-3 py-2">

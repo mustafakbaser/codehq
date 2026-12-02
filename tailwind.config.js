@@ -1,6 +1,10 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ["class"],
+  // Touch devices keep a tapped element "hovered"; only real pointers get hover styles.
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -75,6 +79,11 @@ export default {
           from: { opacity: '0', transform: 'translate(-50%, -48%) scale(0.96)' },
           to: { opacity: '1', transform: 'translate(-50%, -50%) scale(1)' },
         },
+        // Uses `scale`, not `transform`, so it composes with positioned popovers.
+        'popover-show': {
+          from: { opacity: '0', scale: '0.97' },
+          to: { opacity: '1', scale: '1' },
+        },
         'bottom-sheet-content-show': {
           from: { opacity: '0', transform: 'translateY(100%)' },
           to: { opacity: '1', transform: 'translateY(0)' },
@@ -83,8 +92,9 @@ export default {
       animation: {
         shimmer: 'shimmer 2s linear infinite',
         'dialog-overlay-show': 'dialog-overlay-show 150ms ease-out',
-        'dialog-content-show': 'dialog-content-show 150ms ease-out',
-        'bottom-sheet-content-show': 'bottom-sheet-content-show 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+        'dialog-content-show': 'dialog-content-show 180ms var(--ease-out)',
+        'popover-show': 'popover-show 140ms var(--ease-out)',
+        'bottom-sheet-content-show': 'bottom-sheet-content-show 280ms var(--ease-drawer)',
       },
     },
   },

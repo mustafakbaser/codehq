@@ -75,8 +75,8 @@ export default function CommitComposer({
 
   return (
     <div
-      className={`transition-all duration-300 ease-in-out ${
-        isHidden ? 'max-h-0 -translate-y-2 overflow-hidden opacity-0' : 'max-h-96 translate-y-0 opacity-100'
+      className={`transition-opacity duration-150 ${
+        isHidden ? 'hidden' : ''
       }`}
     >
       {isMobile && isCollapsed ? (
@@ -97,7 +97,8 @@ export default function CommitComposer({
               <span className="text-sm font-medium text-foreground">{t('git:composer.title')}</span>
               <button
                 onClick={() => setIsCollapsed(true)}
-                className="rounded-lg p-1 transition-colors hover:bg-accent"
+                aria-label={t('git:composer.collapse')}
+                className="grid h-9 w-9 place-items-center rounded-lg hover:bg-accent"
               >
                 <ChevronDown className="h-4 w-4 rotate-180" />
               </button>
@@ -107,6 +108,7 @@ export default function CommitComposer({
           <textarea
             value={commitMessage}
             onChange={(event) => setCommitMessage(event.target.value)}
+            aria-label={t('git:composer.title')}
             placeholder={t('git:composer.placeholder')}
             className="w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary/20"
             rows={3}
