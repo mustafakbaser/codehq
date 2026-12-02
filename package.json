@@ -1,6 +1,6 @@
 {
   "name": "codehq",
-  "version": "1.37.11",
+  "version": "1.0.0",
   "private": true,
   "productName": "CloudCLI",
   "desktopName": "ai.cloudcli.desktop.desktop",
@@ -54,6 +54,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
     "test": "tsx --tsconfig server/tsconfig.json --test \"server/**/*.test.ts\" \"server/**/*.test.js\"",
     "test:client": "vitest run",
+    "icons": "node scripts/generate-icons.js",
     "lint": "oxlint src/ server/",
     "lint:server": "oxlint server/",
     "lint:client": "oxlint src/",

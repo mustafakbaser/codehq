@@ -1,7 +1,38 @@
 # Changelog
 
-All notable changes to CloudCLI UI will be documented in this file.
+All notable changes to CodeHQ are documented in this file. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.0.0 (2026-12-02)
+
+First release under the name CodeHQ, based on CloudCLI UI 1.37.11 plus the changes merged upstream until 2026-12-01.
+
+### New Features
+
+* **sidebar:** keep unread sessions across reloads and devices
+* **chat:** show how full the context window is and offer to compact it
+* **chat:** crop, annotate and redact images before sending them
+* **notifications:** report Claude turns that run in a terminal (opt-in)
+* **i18n:** complete the Turkish interface
+* **brand:** new name, mark and icons
+
+### Bug Fixes
+
+* **websocket:** reconnect as soon as the page resumes
+* **update:** never install an update by package name
+
+### Breaking Changes
+
+* The command is `codehq` instead of `cloudcli`, and the package is not published to npm.
+* The version restarts at 1.0.0. Data in `~/.cloudcli` and `CLOUDCLI_*` variables keep working.
+
+### Database
+
+* Adds the `session_reads` table. To undo it, run `server/modules/database/migrations/session-reads.rollback.sql` as
+  described in that file.
+
+# CloudCLI UI history
+
+The entries below are the changelog of the original project, up to the version CodeHQ is based on.
 
 ## [1.37.11](https://github.com/siteboon/claudecodeui/compare/v1.37.10...v1.37.11) (2026-11-27)
 
