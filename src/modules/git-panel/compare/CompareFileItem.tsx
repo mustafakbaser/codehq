@@ -48,15 +48,17 @@ export default function CompareFileItem({
               event.stopPropagation();
               onToggleExpanded(file);
             }}
-            className={`cursor-pointer rounded p-0.5 hover:bg-accent ${isMobile ? 'mr-1' : 'mr-2'}`}
+            className="mr-1 grid h-7 w-7 flex-shrink-0 place-items-center rounded hover:bg-accent"
+            aria-label={isExpanded ? t('git:item.collapseDiff') : t('git:item.expandDiff')}
             title={isExpanded ? t('git:item.collapseDiff') : t('git:item.expandDiff')}
             aria-expanded={isExpanded}
           >
-            <ChevronRight className={`h-3 w-3 transition-transform duration-200 ease-in-out ${isExpanded ? 'rotate-90' : 'rotate-0'}`} />
+            <ChevronRight className={`h-3 w-3 transition-transform ${isExpanded ? 'rotate-90' : 'rotate-0'}`} />
           </button>
 
-          <span
-            className={`flex min-w-0 flex-1 flex-col ${isMobile ? 'text-xs' : 'text-sm'} cursor-pointer hover:text-primary hover:underline`}
+          <button
+            type="button"
+            className={`flex min-h-7 min-w-0 flex-1 flex-col justify-center rounded text-left ${isMobile ? 'text-[13px]' : 'text-sm'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:text-primary hover:underline`}
             onClick={(event) => {
               event.stopPropagation();
               onOpenFile(file.path);
@@ -67,10 +69,10 @@ export default function CompareFileItem({
             {renamedFrom && (
               <span className="truncate text-[11px] italic text-muted-foreground">{renamedFrom}</span>
             )}
-          </span>
+          </button>
 
           <span
-            className={`ml-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}
+            className={`ml-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-bold ${badgeClass}`}
             title={statusLabel}
           >
             {file.status}
@@ -81,13 +83,13 @@ export default function CompareFileItem({
       {/* No translate here: a transform transition on the last row leaves its
           nested diff scroller unpainted in Chromium once the animation ends. */}
       <div
-        className={`overflow-hidden bg-muted/50 transition-all duration-300 ease-in-out ${
-          isExpanded ? 'max-h-[600px] opacity-100' : 'max-h-0 opacity-0'
+        className={`overflow-hidden bg-muted/50 ${
+          isExpanded ? '' : 'hidden'
         }`}
       >
         <div className="flex items-center justify-between border-b border-border p-2">
           <span className="flex items-center gap-2">
-            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}>
+            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[11px] font-bold ${badgeClass}`}>
               {file.status}
             </span>
             <span className="text-sm font-medium text-foreground">{statusLabel}</span>

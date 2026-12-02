@@ -59,7 +59,7 @@ export default function RemoveWorktreeModal({
         <div className="p-6">
           <div className="mb-4 flex items-center">
             <div className="mr-3 rounded-full bg-red-100 p-2 dark:bg-red-900/30">
-              <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" />
+              <Trash2 className="h-4 w-4 text-red-700 dark:text-red-400" />
             </div>
             <h3 id="remove-worktree-title" className="text-lg font-semibold text-foreground">
               {t('git:remove.title')}
@@ -71,7 +71,7 @@ export default function RemoveWorktreeModal({
           </p>
 
           {isDirty && (
-            <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+            <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-400">
               {t('git:remove.uncommittedWarning', { count: worktree.changedFileCount })}
             </p>
           )}

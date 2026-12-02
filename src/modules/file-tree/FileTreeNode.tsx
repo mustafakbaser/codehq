@@ -56,7 +56,7 @@ function TreeItemIcon({ item, isOpen, renderFileIcon }: TreeItemIconProps) {
       <span className="flex flex-shrink-0 items-center gap-0.5">
         <ChevronRight
           className={cn(
-            'w-3.5 h-3.5 text-muted-foreground/70 transition-transform duration-150',
+            'w-3.5 h-3.5 text-muted-foreground transition-transform duration-150',
             isOpen && 'rotate-90',
           )}
         />
@@ -109,17 +109,17 @@ export default function FileTreeNode({
   const isDropTarget = isDirectory && dropTarget === item.path;
 
   const nameClassName = cn(
-    'text-[13px] leading-tight truncate',
+    'truncate rounded text-left text-[13px] leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     isDirectory ? 'font-medium text-foreground' : 'text-foreground/90',
   );
 
   // View mode only changes the row layout; selection, expansion, and recursion stay shared.
   const rowClassName = cn(
     viewMode === 'detailed'
-      ? 'group grid grid-cols-12 gap-2 py-[3px] pr-2 hover:bg-accent/60 cursor-pointer items-center rounded-sm transition-colors duration-100'
+      ? 'group grid grid-cols-12 gap-2 py-[3px] max-md:min-h-10 pr-2 max-md:pr-9 hover:bg-accent/60 cursor-pointer items-center rounded-sm transition-colors duration-100'
       : viewMode === 'compact'
-      ? 'group flex items-center justify-between py-[3px] pr-2 hover:bg-accent/60 cursor-pointer rounded-sm transition-colors duration-100'
-      : 'group flex items-center gap-1.5 py-[3px] pr-2 cursor-pointer rounded-sm hover:bg-accent/60 transition-colors duration-100',
+      ? 'group flex items-center justify-between py-[3px] max-md:min-h-10 pr-2 max-md:pr-9 hover:bg-accent/60 cursor-pointer rounded-sm transition-colors duration-100'
+      : 'group flex items-center gap-1.5 py-[3px] max-md:min-h-10 pr-2 max-md:pr-9 cursor-pointer rounded-sm hover:bg-accent/60 transition-colors duration-100',
     isDirectory && isOpen && 'border-l-2 border-primary/30',
     (isDirectory && !isOpen) || !isDirectory ? 'border-l-2 border-transparent' : '',
     'relative',
@@ -167,12 +167,27 @@ export default function FileTreeNode({
       title={t('fileTree.uploadToFolder', 'Upload files to "{{folder}}"', { folder: item.name })}
       aria-label={t('fileTree.uploadToFolder', 'Upload files to "{{folder}}"', { folder: item.name })}
       className={cn(
-        'absolute right-1 top-1/2 -translate-y-1/2 rounded p-1',
+        'absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5',
         'bg-background/80 text-muted-foreground opacity-0 transition-opacity',
         'group-hover:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground',
       )}
     >
       <Upload className="h-3.5 w-3.5" />
+    </button>
+  );
+
+  // The row itself is only a larger tap target; this is what the keyboard reaches.
+  const nameButton = (
+    <button
+      type="button"
+      className={nameClassName}
+      aria-expanded={isDirectory ? isOpen : undefined}
+      onClick={(event) => {
+        event.stopPropagation();
+        onItemClick(item);
+      }}
+    >
+      {item.name}
     </button>
   );
 
@@ -185,21 +200,21 @@ export default function FileTreeNode({
     >
       {viewMode === 'detailed' ? (
         <>
-          <div className="col-span-5 flex min-w-0 items-center gap-1.5">
+          <div className="col-span-7 flex min-w-0 sm:col-span-5 items-center gap-1.5">
             <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
-            <span className={nameClassName}>{item.name}</span>
+            {nameButton}
           </div>
           <div className="col-span-2 text-sm tabular-nums text-muted-foreground">
             {item.type === 'file' ? formatFileSize(item.size) : ''}
           </div>
-          <div className="col-span-3 text-sm text-muted-foreground">{formatRelativeTime(item.modified)}</div>
-          <div className="col-span-2 font-mono text-sm text-muted-foreground">{item.permissionsRwx || ''}</div>
+          <div className="col-span-3 truncate text-sm text-muted-foreground">{formatRelativeTime(item.modified)}</div>
+          <div className="col-span-2 hidden truncate font-mono text-sm text-muted-foreground sm:block">{item.permissionsRwx || ''}</div>
         </>
       ) : viewMode === 'compact' ? (
         <>
           <div className="flex min-w-0 items-center gap-1.5">
             <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
-            <span className={nameClassName}>{item.name}</span>
+            {nameButton}
           </div>
           <div className="ml-2 flex flex-shrink-0 items-center gap-3 text-sm text-muted-foreground">
             {item.type === 'file' && (
@@ -213,7 +228,7 @@ export default function FileTreeNode({
       ) : (
         <>
           <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
-          <span className={nameClassName}>{item.name}</span>
+          {nameButton}
         </>
       )}
       {uploadHoverButton}

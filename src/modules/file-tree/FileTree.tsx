@@ -307,7 +307,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
           <div className="mx-4 max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-full bg-red-100 p-2 dark:bg-red-900/30">
-                <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400" />
+                <AlertTriangle className="h-5 w-5 text-red-700 dark:text-red-400" />
               </div>
               <div>
                 <h3 className="font-medium text-foreground">
@@ -350,7 +350,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
       {toast && (
         <div
           className={cn(
-            'fixed bottom-4 right-4 z-[9999] px-4 py-2 rounded-lg shadow-lg flex items-center gap-2 animate-in slide-in-from-bottom-2',
+            'fixed bottom-4 right-4 z-[9999] px-4 py-2 rounded-lg shadow-lg flex items-center gap-2 animate-popover-show',
             toast.type === 'success'
               ? 'bg-green-600 text-white'
               : 'bg-red-600 text-white'

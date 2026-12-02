@@ -1,4 +1,5 @@
 import { FileText, GitBranch, GitCompare, GitFork, History } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { GitPanelView } from '@/shared/types';
@@ -21,13 +22,23 @@ const TABS: { id: GitPanelView; labelKey: string; Icon: typeof FileText }[] = [
 /** Rendered by GitPanel to switch between its changes, compare, commits, branches and worktrees views. */
 export default function GitViewTabs({ activeView, isHidden, changeCount, onChange }: GitViewTabsProps) {
   const { t } = useTranslation();
+  const tabListRef = useRef<HTMLDivElement>(null);
+
+  // The strip scrolls on narrow panes; the active view must not sit outside it.
+  useEffect(() => {
+    tabListRef.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeView]);
+
   return (
     <div
-      className={`border-b border-border/60 transition-all duration-300 ease-in-out ${
-        isHidden ? 'max-h-0 -translate-y-2 overflow-hidden opacity-0' : 'max-h-16 translate-y-0 opacity-100'
+      className={`border-b border-border/60 transition-opacity duration-150 ${
+        isHidden ? 'hidden' : ''
       }`}
     >
       <div
+        ref={tabListRef}
         className="scrollbar-hide flex w-full snap-x overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]"
         role="tablist"
         aria-label={t('git:tabs.ariaLabel')}

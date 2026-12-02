@@ -146,7 +146,7 @@ export default function GitPanelHeader({
             onClick={() => setShowBranchDropdown((prev) => !prev)}
             className={`flex items-center rounded-lg transition-colors hover:bg-accent ${isMobile ? 'space-x-1 px-2 py-1' : 'space-x-2 px-3 py-1.5'}`}
           >
-            <GitBranch className={`text-muted-foreground ${isMobile ? 'h-3 w-3' : 'h-4 w-4'}`} />
+            <GitBranch className={`text-muted-foreground h-4 w-4`} />
             <span className="flex items-center gap-1">
               <span className={`font-medium ${isMobile ? 'text-xs' : 'text-sm'}`}>{currentBranch}</span>
               {remoteStatus?.hasRemote && (
@@ -286,21 +286,23 @@ export default function GitPanelHeader({
           <button
             onClick={requestRevertLocalCommitConfirmation}
             disabled={isRevertingLocalCommit}
-            className={`rounded-lg transition-colors hover:bg-accent disabled:opacity-50 ${isMobile ? 'p-1' : 'p-1.5'}`}
+            className={`grid place-items-center rounded-lg hover:bg-accent disabled:opacity-50 ${isMobile ? 'h-10 w-10' : 'h-8 w-8'}`}
+            aria-label={t('git:header.revertTitle')}
             title={t('git:header.revertTitle')}
           >
             <RotateCcw
-              className={`text-muted-foreground ${isRevertingLocalCommit ? 'animate-pulse' : ''} ${isMobile ? 'h-3 w-3' : 'h-4 w-4'}`}
+              className={`text-muted-foreground ${isRevertingLocalCommit ? 'animate-pulse' : ''} h-4 w-4`}
             />
           </button>
 
           <button
             onClick={onRefresh}
             disabled={isLoading}
-            className={`rounded-lg transition-colors hover:bg-accent ${isMobile ? 'p-1' : 'p-1.5'}`}
+            className={`grid place-items-center rounded-lg hover:bg-accent ${isMobile ? 'h-10 w-10' : 'h-8 w-8'}`}
+            aria-label={t('git:header.refreshTitle')}
             title={t('git:header.refreshTitle')}
           >
-            <RefreshCw className={`text-muted-foreground ${isLoading ? 'animate-spin' : ''} ${isMobile ? 'h-3 w-3' : 'h-4 w-4'}`} />
+            <RefreshCw className={`text-muted-foreground ${isLoading ? 'animate-spin' : ''} h-4 w-4`} />
           </button>
         </div>
       </div>

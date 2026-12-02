@@ -285,7 +285,7 @@ export default function FileContextMenu({
           className={cn(
             'min-w-[180px] py-1 px-1',
             'bg-popover border border-border rounded-lg shadow-lg',
-            'animate-in fade-in-0 zoom-in-95',
+            'animate-popover-show',
             'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           )}
         >
@@ -309,7 +309,7 @@ export default function FileContextMenu({
                     action.isDisabled
                       ? 'opacity-50 cursor-not-allowed'
                       : action.isDanger
-                      ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950'
+                      ? 'text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950'
                       : 'hover:bg-accent',
                     isLoading && 'pointer-events-none',
                   )}
