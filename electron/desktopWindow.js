@@ -1,24 +1,10 @@
-import { BrowserWindow, Menu, Tray, clipboard, nativeImage, nativeTheme, session, webContents as electronWebContents } from 'electron';
+import { BrowserWindow, Menu, Tray, clipboard, dialog, nativeImage, nativeTheme, webContents as electronWebContents } from 'electron';
 
+import { PermissionPolicy } from './permissionPolicy.js';
 import { ViewHost } from './viewHost.js';
 
 const TITLEBAR_HEIGHT = 44;
 const AUTH_TOKEN_STORAGE_KEY = 'auth-token';
-function isAllowedPermissionOrigin(sourceUrl, controlPlaneUrl) {
-  try {
-    const source = new URL(sourceUrl);
-    if ((source.hostname === '127.0.0.1' || source.hostname === 'localhost') && source.protocol === 'http:') {
-      return true;
-    }
-    if (source.protocol !== 'https:') {
-      return false;
-    }
-    const controlPlane = new URL(controlPlaneUrl);
-    return source.origin === controlPlane.origin || source.hostname.endsWith('.cloudcli.ai');
-  } catch {
-    return false;
-  }
-}
 
 function getWebContentsProcessId(contents) {
   return {
@@ -33,7 +19,10 @@ export class DesktopWindowManager {
     getWindowIconPath,
     getLauncherPath,
     getPreloadPath,
-    openExternalUrl,
+    getSessions,
+    getSessionPartition,
+    getNavigationOrigins,
+    openPageUrl,
     getDesktopState,
     getDisplayTargetName,
     getRemoteEnvironmentMenuItems,
@@ -46,7 +35,9 @@ export class DesktopWindowManager {
     this.getWindowIconPath = getWindowIconPath;
     this.getLauncherPath = getLauncherPath;
     this.getPreloadPath = getPreloadPath;
-    this.openExternalUrl = openExternalUrl;
+    this.getSessions = getSessions;
+    this.getNavigationOrigins = getNavigationOrigins;
+    this.openPageUrl = openPageUrl;
     this.getDesktopState = getDesktopState;
     this.getDisplayTargetName = getDisplayTargetName;
     this.getRemoteEnvironmentMenuItems = getRemoteEnvironmentMenuItems;
@@ -64,13 +55,31 @@ export class DesktopWindowManager {
       getMainWindow: () => this.mainWindow,
       getContentViewBounds: () => this.getContentViewBounds(),
       getPreloadPath: this.getPreloadPath,
-      openExternalUrl: this.openExternalUrl,
-      showError: this.actions.showError,
+      getSessionPartition,
+      openPageUrl: this.openPageUrl,
+    });
+    this.permissionPolicy = new PermissionPolicy({
+      getTabTarget: (contents) => this.viewHost.getTabTarget(contents),
+      ask: (request) => this.askForPermission(request),
     });
   }
 
   getMainWindow() {
     return this.mainWindow;
+  }
+
+  /** Whether these contents are one of the windows that show the launcher document. */
+  isLauncherContents(contents) {
+    return [this.mainWindow, this.settingsWindow]
+      .some((window) => window && !window.isDestroyed() && window.webContents === contents);
+  }
+
+  getTabTarget(contents) {
+    return this.viewHost.getTabTarget(contents);
+  }
+
+  resetPermissions() {
+    this.permissionPolicy.reset();
   }
 
   getTrayImage() {
@@ -103,9 +112,13 @@ export class DesktopWindowManager {
     await this.viewHost.showLocalStartupTarget(tabId, target, logs);
   }
 
-  async showContentTarget(target) {
+  async showContentTarget(target, { loadUrl, launchOrigins = [], forceLoad } = {}) {
     const tabId = this.tabs.getTabIdForTarget(target);
-    await this.viewHost.showContentTarget(tabId, target);
+    return this.viewHost.showContentTarget(tabId, target, {
+      loadUrl,
+      forceLoad,
+      launchOrigins: [...this.getNavigationOrigins(target.kind), ...launchOrigins],
+    });
   }
 
   destroyTabView(tabId) {
@@ -120,6 +133,11 @@ export class DesktopWindowManager {
     if (this.settingsWindow && !this.settingsWindow.webContents.isDestroyed()) {
       this.settingsWindow.webContents.send('cloudcli-desktop:state-updated', state);
     }
+  }
+
+  /** Tells pages in views about notifications only; the rest of the state is the launcher's. */
+  emitNotificationState(desktopNotifications) {
+    this.viewHost.sendToTargetPages('cloudcli-desktop:notification-state-updated', { desktopNotifications });
   }
 
   emitLauncherCommand(command) {
@@ -184,15 +202,15 @@ export class DesktopWindowManager {
     this.settingsWindow.close();
   }
 
-  async showTarget(target, { trackTab = true } = {}) {
-    if (!this.mainWindow) return;
+  async showTarget(target, { trackTab = true, ...loadOptions } = {}) {
+    if (!this.mainWindow) return undefined;
     if (trackTab) {
       this.tabs.upsertTarget(target);
     }
     this.actions.setActiveTarget(target);
     this.buildAppMenu();
     this.mainWindow.setTitle(`${this.appName} - ${target.name}`);
-    const finalUrl = await this.showContentTarget(target);
+    const finalUrl = await this.showContentTarget(target, loadOptions);
     this.emitDesktopState();
     return finalUrl;
   }
@@ -223,6 +241,11 @@ export class DesktopWindowManager {
       return this.getDesktopState();
     }
 
+    if (tab.kind === 'local') {
+      // The server may have stopped, so it has to prove itself again.
+      return this.actions.openLocalInDesktop();
+    }
+
     if (!tab.target?.url) {
       throw new Error('This tab does not have a target URL.');
     }
@@ -234,6 +257,17 @@ export class DesktopWindowManager {
   async reloadActiveTab() {
     const activeTab = this.tabs.getActiveTab();
     if (!activeTab || activeTab.id === 'home' || activeTab.kind === 'launcher') {
+      this.emitDesktopState();
+      return this.getDesktopState();
+    }
+
+    if (activeTab.kind === 'local') {
+      const target = await this.actions.getLocalTarget();
+      if (this.viewHost.isShowingTarget(activeTab.id, target.url)) {
+        this.viewHost.reloadTab(activeTab.id);
+      } else {
+        await this.showTarget(target);
+      }
       this.emitDesktopState();
       return this.getDesktopState();
     }
@@ -262,7 +296,10 @@ export class DesktopWindowManager {
   }
 
   reloadActiveBrowserViewForDiagnostics() {
-    if (this.viewHost.reloadActiveView()) return;
+    if (this.viewHost.getActiveView()) {
+      void this.reloadActiveTab().catch((error) => this.actions.showError('Could not reload the tab', error));
+      return;
+    }
     void this.actions.showError('No active BrowserView', new Error('Switch to a non-launcher tab before reloading the active BrowserView.'));
   }
 
@@ -678,19 +715,28 @@ export class DesktopWindowManager {
   }
 
   configurePermissions() {
-    const isAllowedPermission = (webContents, permission) => {
-      const sourceUrl = webContents.getURL();
-      const allowedPermissions = new Set(['clipboard-read', 'media', 'notifications']);
-      return isAllowedPermissionOrigin(sourceUrl, this.getCloudState().controlPlaneUrl) && allowedPermissions.has(permission);
-    };
+    for (const targetSession of this.getSessions()) {
+      targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+        this.permissionPolicy.request(contents, permission, details).then(callback, () => callback(false));
+      });
+      targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => (
+        this.permissionPolicy.check(contents, permission, requestingOrigin, details)
+      ));
+    }
+  }
 
-    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-      callback(isAllowedPermission(webContents, permission));
+  async askForPermission({ origin, description }) {
+    if (!this.mainWindow) return false;
+    const { response } = await dialog.showMessageBox(this.mainWindow, {
+      type: 'question',
+      buttons: ['Allow', 'Block'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Permission request',
+      message: `Allow ${origin} to ${description}?`,
+      detail: 'Your choice applies until you quit the app.',
     });
-    session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
-      if (!webContents) return false;
-      return isAllowedPermission(webContents, permission);
-    });
+    return response === 0;
   }
 
   createTray() {
@@ -739,10 +785,7 @@ export class DesktopWindowManager {
       this.mainWindow?.show();
     });
 
-    this.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-      void this.openExternalUrl(url).catch((error) => this.actions.showError('Could not open external link', error));
-      return { action: 'deny' };
-    });
+    this.viewHost.configureChildWebContents(this.mainWindow.webContents);
 
     this.mainWindow.on('resize', () => {
       this.viewHost.resizeActiveView();

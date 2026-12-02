@@ -3,11 +3,21 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CloudController } from './cloud.js';
+import { CloudController, isAccountChangedError } from './cloud.js';
+import { CloudConnectRequests } from './cloudConnect.js';
 import { DesktopWindowManager } from './desktopWindow.js';
 import { DesktopNotificationsController } from './desktopNotifications.js';
 import { LocalServerController } from './localServer.js';
+import { buildSshCommand, getIdeSshTarget, getProjectFolder } from './sshTarget.js';
 import { TabsController } from './tabs.js';
+import {
+  getAllowedExternalUrl,
+  getHttpOrigin,
+  isCookieOfHost,
+  isLauncherFrame,
+  isLoopbackHostname,
+  isPageFrame,
+} from './urlPolicy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,9 +27,12 @@ const CALLBACK_PROTOCOL = 'cloudcli';
 const CALLBACK_URL = `${CALLBACK_PROTOCOL}://auth/callback`;
 const CLOUDCLI_CONTROL_PLANE_URL = process.env.CLOUDCLI_CONTROL_PLANE_URL || 'https://cloudcli.ai';
 const REMOTE_START_TIMEOUT_MS = 30000;
-const AUTH_CALLBACK_TTL_MS = 10 * 60 * 1000;
+// Environments get a browser session of their own, so logging out can empty it
+// without signing the user out of the local server.
+const REMOTE_SESSION_PARTITION = 'persist:cloudcli-environments';
 
 const tabs = new TabsController();
+const connectRequests = new CloudConnectRequests({ callbackUrl: CALLBACK_URL });
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -32,7 +45,9 @@ let cloud = null;
 let desktopNotifications = null;
 let isQuitting = false;
 let isRefreshingCloud = false;
-let pendingCloudConnectStartedAt = 0;
+let isConfirmingConnect = false;
+let notificationConsent = null;
+let copiedPassword = null;
 
 function getAppRoot() {
   return app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
@@ -132,16 +147,28 @@ function getDesktopState() {
   };
 }
 
+/** Opens an address this app chose. */
 async function openExternalUrl(url) {
-  if (String(url).startsWith(CALLBACK_PROTOCOL + "://")) {
-    await handleDeepLink(url);
-    return;
+  const allowedUrl = getAllowedExternalUrl(url);
+  if (!allowedUrl) {
+    throw new Error('This type of address cannot be opened.');
   }
+  await shell.openExternal(allowedUrl);
+}
 
-  await shell.openExternal(url);
+/**
+ * Opens an address a page asked for. Anything but a web or mail link is dropped
+ * without a dialog, so a page cannot use this to interrupt the user.
+ */
+function openPageUrl(url) {
+  void openExternalUrl(url).catch((error) => {
+    console.warn('[Links] Did not open a link from a page:', error?.message || error);
+  });
 }
 
 async function showError(title, error) {
+  // Work for an account that is no longer connected ends quietly.
+  if (isAccountChangedError(error)) return;
   const message = error instanceof Error ? error.message : String(error);
   console.error(`${title}: ${message}`);
   await dialog.showMessageBox(desktopWindow?.getMainWindow() || undefined, {
@@ -161,13 +188,27 @@ function syncDesktopState() {
   if (!desktopWindow) return;
   desktopWindow.buildAppMenu();
   desktopWindow.emitDesktopState();
-  if (activeTarget?.kind === 'local' && !localServer?.getLocalServerUrl()) {
+  if (!isQuitting && activeTarget?.kind === 'local' && !localServer?.getLocalServerUrl()) {
     void desktopWindow.showLocalStartupTarget(localServer.getPendingTarget(), localServer.getStartupLogs())
       .catch((error) => {
         if (isExpectedNavigationAbort(error)) return;
         void showError('Could not update local startup log', error);
       });
   }
+}
+
+/**
+ * A page of a server that is gone keeps sending its token to that address, where
+ * anybody may listen now. The active tab is replaced by the startup view.
+ */
+function handleLocalServerLost() {
+  if (!isQuitting && activeTarget?.kind !== 'local') {
+    desktopWindow?.destroyTabView('local');
+  }
+}
+
+function getRemoteSession() {
+  return session.fromPartition(REMOTE_SESSION_PARTITION);
 }
 
 function setActiveTarget(target) {
@@ -183,23 +224,28 @@ function getEnvironmentTarget(environment) {
   };
 }
 
-async function getEnvironmentLaunchTarget(environment) {
-  const environmentUrl = cloud.getEnvironmentUrl(environment);
-  return {
-    ...getEnvironmentTarget(environment),
-    url: environmentUrl,
-    loadUrl: await cloud.getEnvironmentLaunchUrl(environment),
-  };
+async function getEnvironmentLaunchOptions(environment) {
+  const launch = await cloud.getEnvironmentLaunch(environment);
+  return { loadUrl: launch.url, launchOrigins: launch.origins };
 }
 
 async function hasCloudWebSession() {
-  const cookies = await session.defaultSession.cookies.get({});
-  return cookies.some((cookie) => {
-    const cookieDomain = String(cookie.domain || '');
-    return cookieDomain.includes('cloudcli.ai')
-      && /-auth-token(?:\.\d+)?$/.test(cookie.name)
-      && Boolean(cookie.value);
-  });
+  const { hostname } = new URL(CLOUDCLI_CONTROL_PLANE_URL);
+  const cookies = await getRemoteSession().cookies.get({});
+  return cookies.some((cookie) => isCookieOfHost(cookie.domain, hostname)
+    && /-auth-token(?:\.\d+)?$/.test(cookie.name)
+    && Boolean(cookie.value));
+}
+
+/** Cookies from before environments had a session of their own. */
+async function removeSharedCloudCookies() {
+  const { hostname } = new URL(CLOUDCLI_CONTROL_PLANE_URL);
+  if (isLoopbackHostname(hostname)) return;
+  const { cookies } = session.defaultSession;
+  for (const cookie of await cookies.get({})) {
+    if (!isCookieOfHost(cookie.domain, hostname)) continue;
+    await cookies.remove(`https://${cookie.domain.replace(/^\./, '')}${cookie.path || '/'}`, cookie.name);
+  }
 }
 
 function isCloudAuthRedirect(url) {
@@ -257,6 +303,7 @@ async function refreshCloudEnvironments({ showErrors = false } = {}) {
   try {
     return await cloud.refreshCloudEnvironments();
   } catch (error) {
+    if (isAccountChangedError(error)) return cloud.getEnvironments();
     const authState = cloud.getAuthState();
     if (authState === 'expired') {
       const expiredError = new Error('Your CloudCLI session expired. Reconnect your account.');
@@ -279,41 +326,60 @@ async function refreshCloudEnvironments({ showErrors = false } = {}) {
 }
 
 async function connectCloudAccount() {
-  const connectUrl = cloud.buildConnectUrl();
-  pendingCloudConnectStartedAt = Date.now();
-  clipboard.writeText(connectUrl);
-  await openExternalUrl(connectUrl);
-  return connectUrl;
+  const connectUrl = cloud.buildConnectUrl(connectRequests.begin());
+  try {
+    await openExternalUrl(connectUrl);
+  } catch (error) {
+    connectRequests.cancel();
+    throw error;
+  }
+}
+
+/** Asks about a callback that cannot be matched to the request. True only for an explicit yes. */
+async function confirmUnmatchedAccount(account) {
+  if (isConfirmingConnect) return false;
+  isConfirmingConnect = true;
+  try {
+    const { response } = await dialog.showMessageBox(desktopWindow?.getMainWindow() || undefined, {
+      type: 'warning',
+      buttons: ['Cancel', 'Connect'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Connect this account?',
+      message: `Connect CloudCLI to ${account.email || 'an account without a name'}?`,
+      detail: 'The link that opened the app does not carry the code this app sent, so any web page could have opened it. '
+        + 'The account name above comes from the link. Continue only if you just signed in to this account in your browser.',
+    });
+    return response === 1;
+  } finally {
+    isConfirmingConnect = false;
+  }
 }
 
 async function handleDeepLink(url) {
-  let parsed;
+  const callback = connectRequests.evaluate(url);
+  if (callback.outcome === 'ignored') return;
+
   try {
-    parsed = new URL(url);
-  } catch {
+    if (callback.outcome === 'refused') throw new Error(callback.reason);
+    if (callback.outcome === 'unconfirmed') {
+      if (!await confirmUnmatchedAccount(callback.account)) return;
+      if (!connectRequests.confirm(callback.request)) {
+        throw new Error('The connection was already completed or has expired.');
+      }
+    }
+
+    // Nothing that belongs to the previous account may meet the new key. The
+    // device id stays, because the connect page was opened with it.
+    const deviceId = cloud.getAccount()?.deviceId;
+    await cloud.clearCloudAccount();
+    await tearDownCloudAccount();
+    await cloud.saveCloudAccount({ deviceId, ...callback.account });
+  } catch (error) {
+    await showError('CloudCLI account connection failed', error);
     return;
   }
 
-  if (parsed.protocol !== `${CALLBACK_PROTOCOL}:` || parsed.hostname !== 'auth') {
-    return;
-  }
-
-  if (!pendingCloudConnectStartedAt || Date.now() - pendingCloudConnectStartedAt > AUTH_CALLBACK_TTL_MS) {
-    await showError('CloudCLI account connection failed', new Error('No recent CloudCLI account connection was started from this app.'));
-    return;
-  }
-
-  const apiKey = parsed.searchParams.get('api_key');
-  if (!apiKey) {
-    await showError('CloudCLI account connection failed', new Error('The callback did not include an API key.'));
-    return;
-  }
-
-  await cloud.saveFromCallback({
-    apiKey,
-    email: parsed.searchParams.get('email'),
-  });
-  pendingCloudConnectStartedAt = 0;
   await refreshCloudEnvironments({ showErrors: true });
 
   dialog.showMessageBox(desktopWindow?.getMainWindow() || undefined, {
@@ -347,13 +413,7 @@ async function copyLocalWebUrl() {
 }
 
 async function openLocalWebUi() {
-  await localServer.ensureLocalServer();
-  const url = localServer.getShareableWebUrl() || localServer.getLocalServerUrl();
-  if (!url) {
-    throw new Error('Local CloudCLI URL is not available yet.');
-  }
-
-  await openExternalUrl(url);
+  await openExternalUrl(await localServer.getVerifiedShareableWebUrl());
   return getDesktopState();
 }
 
@@ -419,72 +479,42 @@ async function stopEnvironment(environment) {
 }
 
 async function openEnvironmentInBrowser(environment) {
-  await openExternalUrl(await cloud.getEnvironmentLaunchUrl(environment));
+  await openExternalUrl((await cloud.getEnvironmentLaunch(environment)).url);
   return getDesktopState();
-}
-
-function getProjectFolder(environment) {
-  return String(environment.name || environment.subdomain || 'workspace').replace(/[^a-zA-Z0-9-]/g, '');
-}
-
-function getSshTarget(credentials) {
-  if (credentials.ssh_command) {
-    const parts = String(credentials.ssh_command).split(/\s+/);
-    if (parts.length >= 2) return parts[1];
-  }
-  return `${credentials.username}@ssh.cloudcli.ai`;
-}
-
-function getSshHost(credentials) {
-  const target = getSshTarget(credentials);
-  const atIndex = target.indexOf('@');
-  return atIndex >= 0 ? target.slice(atIndex + 1) : 'ssh.cloudcli.ai';
-}
-
-function getSafeSshUsername(credentials) {
-  const username = String(credentials.username || '');
-  if (!/^[a-zA-Z0-9._-]+$/.test(username)) {
-    throw new Error('Cloud environment returned an invalid SSH username.');
-  }
-  return username;
-}
-
-function getSafeSshHost(credentials) {
-  const host = getSshHost(credentials);
-  if (!/^[a-zA-Z0-9.-]+$/.test(host)) {
-    throw new Error('Cloud environment returned an invalid SSH host.');
-  }
-  return host;
-}
-
-function shellQuote(value) {
-  return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
 async function getEnvironmentCredentials(environment) {
   const credentials = await cloud.getEnvironmentCredentials(environment);
   if (credentials.password) {
     clipboard.writeText(credentials.password);
+    copiedPassword = credentials.password;
   }
   return credentials;
+}
+
+/** Takes an environment password back off the clipboard, unless something else was copied since. */
+function clearCopiedPassword() {
+  if (copiedPassword && clipboard.readText() === copiedPassword) {
+    clipboard.clear();
+  }
+  copiedPassword = null;
 }
 
 async function openEnvironmentInIde(environment, ide) {
   const credentials = await getEnvironmentCredentials(environment);
   const scheme = ide === 'cursor' ? 'cursor' : 'vscode';
-  const remoteUri = `${scheme}://vscode-remote/ssh-remote+${getSafeSshUsername(credentials)}@${getSafeSshHost(credentials)}/workspace/${getProjectFolder(environment)}?windowId=_blank`;
+  const remoteUri = `${scheme}://vscode-remote/ssh-remote+${getIdeSshTarget(credentials)}/workspace/${getProjectFolder(environment)}?windowId=_blank`;
   await shell.openExternal(remoteUri);
   return getDesktopState();
 }
 
 async function openEnvironmentInSsh(environment) {
   const credentials = await getEnvironmentCredentials(environment);
-  const remoteCommand = `cd /workspace/${getProjectFolder(environment)} && exec $SHELL -l`;
-  const sshCommand = `ssh -t ${shellQuote(getSshTarget(credentials))} ${shellQuote(remoteCommand)}`;
+  const sshCommand = buildSshCommand(credentials, environment);
 
   if (process.platform === 'darwin') {
     const escaped = sshCommand.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${escaped}"`], {
+    spawn('/usr/bin/osascript', ['-e', `tell application "Terminal" to do script "${escaped}"`], {
       detached: true,
       stdio: 'ignore',
     }).unref();
@@ -546,35 +576,52 @@ async function runActiveEnvironmentAction(action) {
 }
 
 async function openLocalInDesktop() {
-  const existingTab = tabs.getTab('local');
-  if (existingTab && localServer.getLocalServerUrl()) {
-    await desktopWindow.showTarget(await localServer.getResolvedTarget());
-    return getDesktopState();
-  }
-
   const pendingTarget = localServer.getPendingTarget();
   tabs.upsertTarget(pendingTarget);
   setActiveTarget(pendingTarget);
-  await desktopWindow.showLocalStartupTarget(pendingTarget, localServer.getStartupLogs());
+  if (!localServer.getLocalServerUrl()) {
+    await desktopWindow.showLocalStartupTarget(pendingTarget, localServer.getStartupLogs());
+  }
   desktopWindow.emitDesktopState();
 
   const target = await localServer.getResolvedTarget();
-  await desktopWindow.showTarget(target);
+  // Starting takes a while, and another tab may have been opened since.
+  if (activeTarget?.kind === 'local') await desktopWindow.showTarget(target);
   return getDesktopState();
 }
 
 async function openEnvironmentInDesktop(environment) {
+  if (!cloud.findEnvironment(environment.id)) {
+    throw new Error('Environment not found. Refresh and try again.');
+  }
+  // Every step below waits for something. If the account changes meanwhile, the
+  // environment belongs to somebody else and must not be shown.
+  const account = cloud.getAccount();
+  const tabId = tabs.getTabIdForTarget(getEnvironmentTarget(environment));
+  try {
+    await openAccountEnvironment(environment, () => cloud.getAccount() === account);
+  } catch (error) {
+    if (cloud.getAccount() === account) throw error;
+  }
+  if (cloud.getAccount() !== account && !tabs.getTab(tabId)) {
+    desktopWindow.destroyTabView(tabId);
+  }
+  return getDesktopState();
+}
+
+async function openAccountEnvironment(environment, isCurrent) {
   const pendingTarget = getEnvironmentTarget(environment);
   const tabId = tabs.getTabIdForTarget(pendingTarget);
   const hadTab = Boolean(tabs.getTab(tabId));
   const previousTabId = tabs.activeTabId;
 
   if (!hadTab) {
+    tabs.upsertTarget(pendingTarget);
     await desktopWindow.showTabPlaceholder(
       pendingTarget,
       `${environment.status === 'running' ? 'Opening' : 'Starting'} ${pendingTarget.name}...`,
     );
-    tabs.upsertTarget(pendingTarget);
+    if (!isCurrent()) return;
     desktopWindow.emitDesktopState();
   }
 
@@ -590,6 +637,7 @@ async function openEnvironmentInDesktop(environment) {
       message: `${pendingTarget.name} is ${environment.status}.`,
       detail: 'CloudCLI can start it before opening the remote app.',
     });
+    if (!isCurrent()) return;
 
     if (response.response !== 0) {
       if (!hadTab) {
@@ -601,31 +649,31 @@ async function openEnvironmentInDesktop(environment) {
           await desktopWindow.showLauncher();
         }
       }
-      return getDesktopState();
+      return;
     }
 
     if (hadTab) {
       await desktopWindow.showTabPlaceholder(pendingTarget, `Starting ${pendingTarget.name}...`);
+      if (!isCurrent()) return;
       tabs.upsertTarget(pendingTarget);
       desktopWindow.emitDesktopState();
     }
 
     nextEnvironment = await cloud.startEnvironmentAndWait(environment, REMOTE_START_TIMEOUT_MS);
+    if (!isCurrent()) return;
   }
 
-  let target = getEnvironmentTarget(nextEnvironment);
-  if (!(await hasCloudWebSession())) {
-    target = await getEnvironmentLaunchTarget(nextEnvironment);
-  }
+  const target = getEnvironmentTarget(nextEnvironment);
+  const launchOptions = await hasCloudWebSession() ? {} : await getEnvironmentLaunchOptions(nextEnvironment);
+  if (!isCurrent()) return;
 
-  const usedBootstrap = Boolean(target.loadUrl);
-  const finalUrl = await desktopWindow.showTarget(target);
-  if (!usedBootstrap && isCloudAuthRedirect(finalUrl)) {
-    const bootstrapTarget = await getEnvironmentLaunchTarget(nextEnvironment);
-    bootstrapTarget.forceLoad = true;
-    await desktopWindow.showTarget(bootstrapTarget);
+  const finalUrl = await desktopWindow.showTarget(target, launchOptions);
+  if (!isCurrent()) return;
+  if (!launchOptions.loadUrl && isCloudAuthRedirect(finalUrl)) {
+    const bootstrapOptions = await getEnvironmentLaunchOptions(nextEnvironment);
+    if (!isCurrent()) return;
+    await desktopWindow.showTarget(target, { ...bootstrapOptions, forceLoad: true });
   }
-  return getDesktopState();
 }
 
 function findEnvironmentByUrl(environmentUrl) {
@@ -655,17 +703,12 @@ async function openNotificationTarget({ environmentUrl, sessionId = null }) {
     window.focus();
   }
 
+  // A notification can outlive the account it was shown for.
   const environment = findEnvironmentByUrl(environmentUrl);
-  if (environment) {
-    await openEnvironmentInDesktop(environment);
-  } else {
-    const parsed = new URL(environmentUrl);
-    await desktopWindow.showTarget({
-      kind: 'remote',
-      name: parsed.hostname,
-      url: parsed.origin,
-    });
-  }
+  if (!environment) return getDesktopState();
+  const account = cloud.getAccount();
+  await openEnvironmentInDesktop(environment);
+  if (cloud.getAccount() !== account || activeTarget?.id !== environment.id) return getDesktopState();
 
   const targetUrl = new URL(sessionId ? `/session/${encodeURIComponent(sessionId)}` : '/', environmentUrl).toString();
   await desktopWindow.navigateActiveView(targetUrl);
@@ -676,11 +719,15 @@ async function getEnvironmentAuthToken(environmentUrl) {
   return (await desktopWindow?.readAuthTokenForTarget(environmentUrl)) || null;
 }
 
-async function clearCloudAccount() {
-  await cloud.clearCloudAccount();
+/**
+ * Ends everything that was opened for the cloud account: notification sockets,
+ * environment tabs, their browser session and a copied password.
+ */
+async function tearDownCloudAccount() {
   desktopNotifications?.stop();
-  const removedTabs = tabs.removeByKind('remote');
-  for (const tab of removedTabs) {
+  clearCopiedPassword();
+  desktopWindow?.resetPermissions();
+  for (const tab of tabs.removeByKind('remote')) {
     desktopWindow?.destroyTabView(tab.id);
   }
   if (activeTarget?.kind === 'remote') {
@@ -688,7 +735,30 @@ async function clearCloudAccount() {
   } else {
     syncDesktopState();
   }
+  await clearRemoteWebSession();
+}
+
+async function clearRemoteWebSession() {
+  const remoteSession = getRemoteSession();
+  await remoteSession.clearStorageData();
+  await remoteSession.clearCache();
+  await remoteSession.clearAuthCache();
+}
+
+async function clearCloudAccount() {
+  connectRequests.cancel();
+  await cloud.clearCloudAccount();
+  await tearDownCloudAccount();
   return getDesktopState();
+}
+
+function warnAboutInsecureStorage() {
+  void dialog.showMessageBox(desktopWindow?.getMainWindow() || undefined, {
+    type: 'warning',
+    title: 'Account key is not encrypted',
+    message: 'This system offers no secure storage for the account key.',
+    detail: `It was saved unencrypted in ${getStorePath()}, readable by your user only. Log out to remove it.`,
+  }).catch(() => {});
 }
 
 function getRemoteEnvironmentMenuItems() {
@@ -696,7 +766,8 @@ function getRemoteEnvironmentMenuItems() {
   const environments = cloud.getEnvironments();
 
   if (!cloudAccount?.apiKey) {
-    return [{ label: 'Connect CloudCLI Account...', click: () => void connectCloudAccount() }];
+    return [{ label: 'Connect CloudCLI Account...', click: () => void connectCloudAccount()
+      .catch((error) => showError('Could not connect CloudCLI account', error)) }];
   }
 
   if (!environments.length) {
@@ -719,62 +790,115 @@ function registerProtocolHandler() {
   }
 }
 
-function registerIpcHandlers() {
-  ipcMain.handle('cloudcli-desktop:connect-cloud', async () => ({
-    ...getDesktopState(),
-    connectUrl: await connectCloudAccount(),
-  }));
+function isLauncherSender(event) {
+  return Boolean(desktopWindow?.isLauncherContents(event.sender))
+    && isLauncherFrame(event.senderFrame, getLauncherPath());
+}
 
-  ipcMain.handle('cloudcli-desktop:copy-diagnostics', async () => {
+function isTargetPageSender(event) {
+  const target = desktopWindow?.getTabTarget(event.sender);
+  return Boolean(target) && isPageFrame(event.senderFrame, [target.origin]);
+}
+
+/** A channel for the launcher document, which controls the whole app. */
+function handleLauncher(channel, handler) {
+  ipcMain.handle(`cloudcli-desktop:${channel}`, async (event, ...args) => {
+    if (!isLauncherSender(event)) throw new Error('This page cannot use this function.');
+    return handler(...args);
+  });
+}
+
+/** A channel that a page shown in a tab may use as well. */
+function handlePage(channel, handler) {
+  ipcMain.handle(`cloudcli-desktop:${channel}`, async (event, ...args) => {
+    const fromPage = isTargetPageSender(event);
+    if (!fromPage && !isLauncherSender(event)) throw new Error('This page cannot use this function.');
+    return handler({ fromPage }, ...args);
+  });
+}
+
+function getNotificationState() {
+  return { desktopNotifications: desktopNotifications.getPageState() };
+}
+
+/** A page can ask for notifications; the user turns them on. */
+async function confirmNotifications() {
+  notificationConsent ??= dialog.showMessageBox(desktopWindow?.getMainWindow() || undefined, {
+    type: 'question',
+    buttons: ['Turn On', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Desktop notifications',
+    message: 'Show notifications from your running cloud environments on this computer?',
+  }).finally(() => {
+    notificationConsent = null;
+  });
+  return (await notificationConsent).response === 0;
+}
+
+async function updateDesktopNotifications({ fromPage }, settings) {
+  const enabled = settings?.enabled === true;
+  const needsConsent = fromPage && enabled && !desktopNotifications.getPageState().enabled;
+  if (!needsConsent || await confirmNotifications()) {
+    await desktopNotifications.saveSettings({ enabled });
+  }
+  return getNotificationState();
+}
+
+function registerIpcHandlers() {
+  handleLauncher('connect-cloud', async () => {
+    await connectCloudAccount();
+    return getDesktopState();
+  });
+  handleLauncher('copy-diagnostics', async () => {
     await copyDiagnostics();
     return getDesktopState();
   });
 
-  ipcMain.handle('cloudcli-desktop:copy-local-web-url', async () => copyLocalWebUrl());
-  ipcMain.handle('cloudcli-desktop:get-state', () => getDesktopState());
-  ipcMain.handle('cloudcli-desktop:open-cloud-dashboard', async () => openCloudDashboard());
-  ipcMain.handle('cloudcli-desktop:run-active-environment-action', async (_event, action) => runActiveEnvironmentAction(action));
-  ipcMain.handle('cloudcli-desktop:open-environment', async (_event, environmentId) => {
+  handleLauncher('copy-local-web-url', () => copyLocalWebUrl());
+  handleLauncher('get-state', () => getDesktopState());
+  handleLauncher('open-cloud-dashboard', () => openCloudDashboard());
+  handleLauncher('run-active-environment-action', (action) => runActiveEnvironmentAction(action));
+  handleLauncher('open-environment', (environmentId) => {
     const environment = cloud.findEnvironment(environmentId);
     if (!environment) {
       throw new Error('Environment not found. Refresh and try again.');
     }
     return openEnvironmentInDesktop(environment);
   });
-  ipcMain.handle('cloudcli-desktop:open-local', async () => openLocalInDesktop());
-  ipcMain.handle('cloudcli-desktop:open-local-web-ui', async () => openLocalWebUi());
-  ipcMain.handle('cloudcli-desktop:refresh-environments', async () => {
+  handleLauncher('open-local', () => openLocalInDesktop());
+  handleLauncher('open-local-web-ui', () => openLocalWebUi());
+  handleLauncher('refresh-environments', async () => {
     await refreshCloudEnvironments({ showErrors: true });
     return getDesktopState();
   });
-  ipcMain.handle('cloudcli-desktop:disconnect-cloud', async () => clearCloudAccount());
-  ipcMain.handle('cloudcli-desktop:reload-active-tab', async () => desktopWindow.reloadActiveTab());
-  ipcMain.handle('cloudcli-desktop:show-environment-picker', async () => showEnvironmentPicker());
-  ipcMain.handle('cloudcli-desktop:show-launcher', async () => {
+  handleLauncher('disconnect-cloud', () => clearCloudAccount());
+  handleLauncher('reload-active-tab', () => desktopWindow.reloadActiveTab());
+  handleLauncher('show-environment-picker', () => showEnvironmentPicker());
+  handleLauncher('show-launcher', async () => {
     await desktopWindow.showLauncher();
     return getDesktopState();
   });
-  ipcMain.handle('cloudcli-desktop:update-desktop-notifications', async (_event, settings) => {
-    await desktopNotifications?.saveSettings(settings);
-    return getDesktopState();
-  });
-  ipcMain.handle('cloudcli-desktop:show-desktop-settings', async () => desktopWindow.showDesktopSettings());
-  ipcMain.handle('cloudcli-desktop:show-local-settings', async () => desktopWindow.showLocalSettings());
-  ipcMain.handle('cloudcli-desktop:close-settings-window', async () => {
+  handleLauncher('show-desktop-settings', () => desktopWindow.showDesktopSettings());
+  handleLauncher('show-local-settings', () => desktopWindow.showLocalSettings());
+  handleLauncher('close-settings-window', () => {
     desktopWindow.closeSettingsWindow();
     return getDesktopState();
   });
-  ipcMain.handle('cloudcli-desktop:show-active-environment-actions-menu', async () => desktopWindow.showActiveEnvironmentActionsMenu());
-  ipcMain.handle('cloudcli-desktop:show-environment-actions-menu', async (_event, environmentId) => desktopWindow.showEnvironmentActionsMenu(environmentId));
-  ipcMain.handle('cloudcli-desktop:switch-tab', async (_event, tabId) => desktopWindow.switchDesktopTab(tabId));
-  ipcMain.handle('cloudcli-desktop:close-tab', async (_event, tabId) => desktopWindow.closeDesktopTab(tabId));
-  ipcMain.handle('cloudcli-desktop:update-setting', async (_event, key, value) => updateDesktopSetting(key, value));
+  handleLauncher('show-active-environment-actions-menu', () => desktopWindow.showActiveEnvironmentActionsMenu());
+  handleLauncher('show-environment-actions-menu', (environmentId) => desktopWindow.showEnvironmentActionsMenu(environmentId));
+  handleLauncher('switch-tab', (tabId) => desktopWindow.switchDesktopTab(tabId));
+  handleLauncher('close-tab', (tabId) => desktopWindow.closeDesktopTab(tabId));
+  handleLauncher('update-setting', (key, value) => updateDesktopSetting(key, value));
+
+  handlePage('get-notification-state', () => getNotificationState());
+  handlePage('update-desktop-notifications', updateDesktopNotifications);
 }
 
 function registerAppEvents() {
   app.on('open-url', (event, url) => {
     event.preventDefault();
-    void handleDeepLink(url);
+    if (app.isReady()) void handleDeepLink(url);
   });
 
   app.on('activate', () => {
@@ -796,6 +920,7 @@ function registerAppEvents() {
 
   app.on('before-quit', () => {
     desktopNotifications?.stop();
+    clearCopiedPassword();
   });
 
   app.on('before-quit', (event) => {
@@ -823,7 +948,11 @@ async function createDesktopWindow() {
     getWindowIconPath,
     getLauncherPath,
     getPreloadPath,
-    openExternalUrl,
+    getSessions: () => [session.defaultSession, getRemoteSession()],
+    getSessionPartition: (kind) => (kind === 'remote' ? REMOTE_SESSION_PARTITION : undefined),
+    // An environment without a web session sends the user to the control plane.
+    getNavigationOrigins: (kind) => (kind === 'remote' ? [getHttpOrigin(CLOUDCLI_CONTROL_PLANE_URL)] : []),
+    openPageUrl,
     getDesktopState,
     getDisplayTargetName,
     getRemoteEnvironmentMenuItems,
@@ -837,6 +966,7 @@ async function createDesktopWindow() {
       connectCloudAccount,
       getActiveTarget: () => activeTarget,
       getEnvironmentUrl: (environment) => cloud.getEnvironmentUrl(environment),
+      getLocalTarget: () => localServer.getResolvedTarget(),
       openEnvironmentInBrowser,
       openEnvironmentInDesktop,
       openEnvironmentInIde,
@@ -904,12 +1034,16 @@ async function bootstrap() {
     isPackaged: app.isPackaged,
     appVersion: app.getVersion(),
     onChange: syncDesktopState,
+    onServerLost: handleLocalServerLost,
   });
   cloud = new CloudController({
     storePath: getStorePath(),
     controlPlaneUrl: CLOUDCLI_CONTROL_PLANE_URL,
-    callbackUrl: CALLBACK_URL,
     onChange: syncDesktopState,
+    onAccountInvalidated: () => tearDownCloudAccount().catch((error) => {
+      console.error('[Cloud] Could not clear the previous session:', error?.message || error);
+    }),
+    onInsecureStorage: warnAboutInsecureStorage,
   });
   desktopNotifications = new DesktopNotificationsController({
     settingsPath: getDesktopNotificationsSettingsPath(),
@@ -918,15 +1052,22 @@ async function bootstrap() {
     getDeviceId: () => cloud.getAccount()?.deviceId || '',
     getAccountEmail: () => cloud.getAccount()?.email || null,
     getRunningEnvironmentUrls,
-    getApiKey: () => cloud.getAccount()?.apiKey || '',
     getAuthToken: getEnvironmentAuthToken,
     getIconPath: getWindowIconPath,
     openNotificationTarget,
-    onChange: syncDesktopState,
+    onChange: () => {
+      syncDesktopState();
+      desktopWindow?.emitNotificationState(desktopNotifications.getPageState());
+    },
   });
 
   await localServer.loadDesktopSettings();
   await cloud.loadCloudAccount();
+  await removeSharedCloudCookies().catch((error) => {
+    console.warn('[Cloud] Could not remove old cookies:', error?.message || error);
+  });
+  // Also covers a logout that was interrupted.
+  if (cloud.getAuthState() !== 'connected') await clearRemoteWebSession();
   await desktopNotifications.loadSettings();
 
   registerProtocolHandler();

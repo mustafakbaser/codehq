@@ -4,7 +4,7 @@ function isCloudCliAppOrigin(location) {
   if (location.protocol === 'file:') return true;
 
   if (location.protocol === 'http:') {
-    return location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
   }
 
   return location.protocol === 'https:' && (
@@ -12,19 +12,21 @@ function isCloudCliAppOrigin(location) {
   );
 }
 
-function onDesktopStateUpdated(callback) {
+function subscribe(channel, callback) {
   const listener = (_event, state) => callback(state);
-  ipcRenderer.on('cloudcli-desktop:state-updated', listener);
+  ipcRenderer.on(channel, listener);
   return () => {
-    ipcRenderer.removeListener('cloudcli-desktop:state-updated', listener);
+    ipcRenderer.removeListener(channel, listener);
   };
 }
 
+// The main process checks the sender of every call; this only keeps the bridge
+// away from pages that would be refused anyway.
 if (isCloudCliAppOrigin(window.location)) {
   contextBridge.exposeInMainWorld('cloudcliDesktopNotifications', {
-    getState: () => ipcRenderer.invoke('cloudcli-desktop:get-state'),
-    update: (settings) => ipcRenderer.invoke('cloudcli-desktop:update-desktop-notifications', settings),
-    onStateUpdated: onDesktopStateUpdated,
+    getState: () => ipcRenderer.invoke('cloudcli-desktop:get-notification-state'),
+    update: (settings) => ipcRenderer.invoke('cloudcli-desktop:update-desktop-notifications', { enabled: settings?.enabled === true }),
+    onStateUpdated: (callback) => subscribe('cloudcli-desktop:notification-state-updated', callback),
   });
 }
 
@@ -52,7 +54,7 @@ if (window.location.protocol === 'file:') {
     switchTab: (tabId) => ipcRenderer.invoke('cloudcli-desktop:switch-tab', tabId),
     closeTab: (tabId) => ipcRenderer.invoke('cloudcli-desktop:close-tab', tabId),
     updateSetting: (key, value) => ipcRenderer.invoke('cloudcli-desktop:update-setting', key, value),
-    onStateUpdated: onDesktopStateUpdated,
+    onStateUpdated: (callback) => subscribe('cloudcli-desktop:state-updated', callback),
     onLauncherCommand: (callback) => {
       ipcRenderer.on('cloudcli-desktop:launcher-command', (_event, command) => callback(command));
     },

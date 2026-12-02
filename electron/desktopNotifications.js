@@ -3,11 +3,21 @@ import path from 'node:path';
 import { Notification } from 'electron';
 import WebSocket from 'ws';
 
+import { isCredentialSafeUrl } from './urlPolicy.js';
+
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 const TARGET_REGISTER_TIMEOUT_MS = 8000;
+const MAX_MESSAGE_BYTES = 64 * 1024;
+const MAX_NOTIFICATION_TEXT = 2000;
+
+function toNotificationText(value) {
+  return typeof value === 'string' ? value.slice(0, MAX_NOTIFICATION_TEXT) : '';
+}
 
 function toNotificationsWsUrl(httpUrl) {
+  // The connection carries a sign-in token.
+  if (!isCredentialSafeUrl(httpUrl)) return null;
   try {
     const parsed = new URL(httpUrl);
     parsed.protocol = parsed.protocol === 'http:' ? 'ws:' : 'wss:';
@@ -34,6 +44,8 @@ async function requestJson(url, { method = 'POST', body = null, headers = {} } =
   try {
     const response = await fetch(url, {
       method,
+      // A redirect could take the request, and its sign-in token, elsewhere.
+      redirect: 'error',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
@@ -59,7 +71,6 @@ export class DesktopNotificationsController {
     getDeviceId,
     getAccountEmail,
     getRunningEnvironmentUrls,
-    getApiKey,
     getAuthToken,
     getIconPath,
     openNotificationTarget,
@@ -71,7 +82,6 @@ export class DesktopNotificationsController {
     this.getDeviceId = getDeviceId;
     this.getAccountEmail = getAccountEmail;
     this.getRunningEnvironmentUrls = getRunningEnvironmentUrls;
-    this.getApiKey = getApiKey;
     this.getAuthToken = getAuthToken;
     this.getIconPath = getIconPath;
     this.openNotificationTarget = openNotificationTarget;
@@ -98,6 +108,22 @@ export class DesktopNotificationsController {
       connectedTargets,
       lastEvent: this.lastEvent,
       lastError: this.lastError,
+    };
+  }
+
+  /**
+   * The part of the state a web page in a view may see. Connection addresses and
+   * error texts name other environments, so they stay in the app.
+   */
+  getPageState() {
+    const { enabled, supported, targetCount, connectedCount, lastEvent, lastError } = this.getState();
+    const ownErrors = ['unsupported', 'missing-device'];
+    return {
+      enabled,
+      supported,
+      targetCount,
+      connectedCount,
+      lastError: lastError && !ownErrors.includes(lastEvent) ? 'A notification connection failed.' : lastError,
     };
   }
 
@@ -181,7 +207,7 @@ export class DesktopNotificationsController {
 
   async connect(target, attempt = 0) {
     const existing = this.connections.get(target.wsUrl);
-    if (existing?.ws && [WebSocket.CONNECTING, WebSocket.OPEN].includes(existing.ws.readyState)) {
+    if (existing && !existing.closed && (!existing.ws || [WebSocket.CONNECTING, WebSocket.OPEN].includes(existing.ws.readyState))) {
       return;
     }
 
@@ -199,12 +225,17 @@ export class DesktopNotificationsController {
       return;
     }
 
-    const ws = new WebSocket(target.wsUrl, { headers: Object.keys(headers).length ? headers : undefined });
+    const ws = new WebSocket(target.wsUrl, {
+      headers: Object.keys(headers).length ? headers : undefined,
+      followRedirects: false,
+      maxPayload: MAX_MESSAGE_BYTES,
+    });
     connection.ws = ws;
 
     ws.on('open', async () => {
       try {
         await this.registerTarget(target.httpUrl);
+        if (connection.closed || ws.readyState !== WebSocket.OPEN) return;
         ws.send(JSON.stringify({
           type: 'register',
           deviceId: this.getDeviceId?.(),
@@ -217,6 +248,7 @@ export class DesktopNotificationsController {
         this.lastError = null;
         this.onChange?.();
       } catch (error) {
+        if (connection.closed) return;
         this.lastEvent = 'register-error';
         this.lastError = error instanceof Error ? error.message : String(error);
         this.onChange?.();
@@ -224,9 +256,10 @@ export class DesktopNotificationsController {
       }
     });
 
-    ws.on('message', (raw) => this.handleMessage(target, ws, raw));
-    ws.on('close', () => this.scheduleReconnect(target.wsUrl));
+    ws.on('message', (raw) => this.handleMessage(connection, raw));
+    ws.on('close', () => this.scheduleReconnect(connection));
     ws.on('error', (error) => {
+      if (connection.closed) return;
       this.lastEvent = 'socket-error';
       this.lastError = error instanceof Error ? error.message : String(error);
       this.onChange?.();
@@ -258,7 +291,7 @@ export class DesktopNotificationsController {
     const targets = new Set([
       ...[...this.connections.values()].map((connection) => connection.httpUrl).filter(Boolean),
       ...(this.getRunningEnvironmentUrls?.() || []),
-    ]);
+    ].filter(isCredentialSafeUrl));
 
     const results = await Promise.allSettled([...targets].map(async (httpUrl) => {
       const url = new URL(`/api/notifications/endpoints/desktop/${encodeURIComponent(deviceId)}`, httpUrl).toString();
@@ -276,13 +309,12 @@ export class DesktopNotificationsController {
     }
   }
 
+  /**
+   * An environment gets the token its own page signed in with. The account key
+   * works for every environment and stays with the control plane.
+   */
   async getTargetAuthHeaders(httpUrl) {
     const headers = {};
-    const apiKey = this.getApiKey?.();
-    if (apiKey) {
-      headers['X-API-Key'] = apiKey;
-    }
-
     const authToken = await Promise.resolve(this.getAuthToken?.(httpUrl)).catch(() => null);
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
@@ -290,13 +322,16 @@ export class DesktopNotificationsController {
     return headers;
   }
 
-  handleMessage(target, ws, raw) {
+  handleMessage(connection, raw) {
+    // Frames can still arrive while a closed socket waits for its peer.
+    if (connection.closed || this.connections.get(connection.wsUrl) !== connection) return;
+    const { ws } = connection;
     const message = readJsonMessage(raw);
     if (!message || message.type !== 'notification' || !message.payload) {
       return;
     }
 
-    const shown = this.showNativeNotification(target, message.payload);
+    const shown = this.showNativeNotification(connection, message.payload);
     if (shown && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: 'notification_ack',
@@ -310,8 +345,8 @@ export class DesktopNotificationsController {
     if (!Notification.isSupported()) return false;
 
     const notification = new Notification({
-      title: payload.title || this.appName,
-      body: payload.body || '',
+      title: toNotificationText(payload.title) || this.appName,
+      body: toNotificationText(payload.body),
       icon: this.getIconPath?.(),
       silent: false,
     });
@@ -319,8 +354,7 @@ export class DesktopNotificationsController {
     notification.on('click', () => {
       void this.openNotificationTarget?.({
         environmentUrl: target.httpUrl,
-        sessionId: payload.data?.sessionId || null,
-        provider: payload.data?.provider || null,
+        sessionId: typeof payload.data?.sessionId === 'string' ? payload.data.sessionId : null,
       }).catch((error) => {
         this.lastEvent = 'click-error';
         this.lastError = error instanceof Error ? error.message : String(error);
@@ -335,9 +369,9 @@ export class DesktopNotificationsController {
     return true;
   }
 
-  scheduleReconnect(wsUrl) {
-    const connection = this.connections.get(wsUrl);
-    if (!connection || connection.closed || !this.settings.enabled) {
+  scheduleReconnect(connection) {
+    const { wsUrl } = connection;
+    if (connection.closed || this.connections.get(wsUrl) !== connection || !this.settings.enabled) {
       return;
     }
 
@@ -345,7 +379,7 @@ export class DesktopNotificationsController {
     connection.attempt = attempt;
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * (2 ** Math.min(attempt, 5)));
     connection.reconnectTimer = setTimeout(() => {
-      if (!this.connections.has(wsUrl) || !this.settings.enabled) return;
+      if (this.connections.get(wsUrl) !== connection || !this.settings.enabled) return;
       void this.connect({
         httpUrl: connection.httpUrl,
         wsUrl: connection.wsUrl,

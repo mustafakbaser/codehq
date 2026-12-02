@@ -3,6 +3,9 @@ name: Desktop Linux Branch Build
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-linux:
     name: Build Linux desktop artifact
@@ -11,7 +14,9 @@ jobs:
     # image would produce artifacts that refuse to start on Debian 12 / Ubuntu 22.04.
     runs-on: ubuntu-22.04
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      server_bundle_tag: ${{ steps.artifact.outputs.server_bundle_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -36,42 +41,30 @@ jobs:
       - name: Resolve artifact metadata
         id: artifact
         run: |
-          SAFE_REF="$(printf '%s' "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9._-' '-')"
+          SAFE_REF="$(printf '%s' "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-60)"
           echo "name=CloudCLI-linux-${SAFE_REF}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "server_bundle_tag=cloudcli-local-server-${SAFE_REF}" >> "$GITHUB_OUTPUT"
+          # Different refs can shorten to the same text, and release bundles use a prefix of their own.
+          echo "server_bundle_tag=cloudcli-branch-server-linux-${SAFE_REF}-${GITHUB_SHA::12}-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure branch server bundle source
-        run: printf '{"releaseTag":"%s"}\n' "${{ steps.artifact.outputs.server_bundle_tag }}" > electron/server-bundle-config.json
+      - name: Build branch server bundle
+        run: npm run server:bundle
+        env:
+          CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
+
+      - name: Pin the server bundle in the app
+        env:
+          SERVER_BUNDLE_TAG: ${{ steps.artifact.outputs.server_bundle_tag }}
+        run: node scripts/release/write-server-bundle-config.js "$SERVER_BUNDLE_TAG"
 
       - name: Build Linux artifacts
         run: npm run desktop:dist:linux -- --publish never
         env:
           CLOUDCLI_SEMANTICS_BUILD_REQUIRED: "1"
 
-      - name: Build branch server bundle
-        run: node scripts/release/build-server-bundle.js
-
       - name: Verify branch server runtime artifacts
         run: |
           test -n "$(find release/local-server -maxdepth 1 -name 'cloudcli-local-server-*.tar.gz' -print -quit)"
           test -n "$(find release/local-server -maxdepth 1 -name 'cloudcli-local-server-*.tar.gz.sha256' -print -quit)"
-
-      - name: Publish branch server bundle
-        uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
-        with:
-          tag_name: ${{ steps.artifact.outputs.server_bundle_tag }}
-          name: CloudCLI Desktop Local Runtime (${{ github.ref_name }})
-          body: |
-            This prerelease is used by CloudCLI Desktop branch builds to run Local mode.
-
-            To test this branch, download the desktop app from this workflow run's artifacts. When you open Local CloudCLI, the desktop app automatically downloads the matching runtime from this prerelease.
-
-            You do not need to download these runtime files manually.
-          prerelease: true
-          fail_on_unmatched_files: false
-          overwrite_files: true
-          files: |
-            release/local-server/*
 
       - name: Verify Linux artifacts
         run: |
@@ -88,3 +81,43 @@ jobs:
             release/SHASUMS256.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload branch server bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: branch-server-linux
+          path: release/local-server/*.tar.gz*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Publishing needs write access, so it runs apart from the build and its dependencies.
+  publish-server:
+    name: Publish branch server bundle
+    needs: build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download branch server bundle
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: branch-server-linux
+          path: release/local-server
+
+      - name: Publish branch server bundle
+        uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
+        with:
+          tag_name: ${{ needs.build-linux.outputs.server_bundle_tag }}
+          target_commitish: ${{ github.sha }}
+          name: CloudCLI Desktop Local Runtime (${{ github.ref_name }})
+          body: |
+            This prerelease is used by CloudCLI Desktop branch builds to run Local mode.
+
+            To test this branch, download the desktop app from this workflow run's artifacts. When you open Local CloudCLI, the desktop app automatically downloads the matching runtime from this prerelease.
+
+            You do not need to download these runtime files manually.
+          prerelease: true
+          fail_on_unmatched_files: false
+          overwrite_files: true
+          files: |
+            release/local-server/*

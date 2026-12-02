@@ -96,6 +96,30 @@ async function writeServerPackageJson(stageDir) {
   );
 }
 
+/**
+ * The desktop app refuses bundles that contain links. npm adds some for commands
+ * the server never runs, and native builds hard-link their own output.
+ */
+async function removeLinks(directory) {
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory() && entry.name === '.bin' && path.basename(directory) === 'node_modules') {
+      await fs.rm(entryPath, { recursive: true, force: true });
+    } else if (entry.isDirectory()) {
+      await removeLinks(entryPath);
+    } else if (!entry.isFile()) {
+      throw new Error(`Server bundle contains an entry that is not a plain file: ${path.relative(stageDir, entryPath)}`);
+    } else {
+      const { nlink, mode } = await fs.lstat(entryPath);
+      if (nlink > 1) {
+        const content = await fs.readFile(entryPath);
+        await fs.rm(entryPath);
+        await fs.writeFile(entryPath, content, { mode: mode & 0o777 });
+      }
+    }
+  }
+}
+
 function sha256(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -153,6 +177,8 @@ await run(electronRebuild, ['--version', electronVersion, '--module-dir', stageD
 if (await pathExists(path.join(stageDir, 'scripts', 'fix-node-pty.js'))) {
   await run(process.execPath, ['scripts/fix-node-pty.js'], { cwd: stageDir });
 }
+
+await removeLinks(stageDir);
 
 await fs.writeFile(
   path.join(stageDir, '.installed.json'),
