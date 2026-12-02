@@ -12,9 +12,9 @@ published under GPL-3.0 and are hereby relicensed to AGPL-3.0-or-later.
 Contributions by other authors prior to that commit remain under GPL-3.0
 and are incorporated into this work as permitted by GPL-3.0 Section 13.
 
-Modified version
-----------------
-This copy has been modified since 2026-12-02 by Mustafa Kürşad BAŞER
+CodeHQ, a modified version
+--------------------------
+This copy, distributed under the name CodeHQ, has been modified since 2026-12-02 by Mustafa Kürşad BAŞER
 (https://github.com/mustafakbaser) and contributors. It is not the original
 CloudCLI UI software. Changes include unread sessions kept across devices, a
 context usage gauge, notifications for turns run in a terminal, an image markup
