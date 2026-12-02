@@ -6,28 +6,22 @@ type BrandMarkProps = {
 };
 
 /**
- * The CodeHQ mark, a headquarters flag with a prompt on it. Used by the sidebar
- * and settings modules next to the wordmark, which names it for screen readers.
- * Inline, so it also shows when the app is served from a path prefix; keep the
- * shapes in step with public/logo.svg.
+ * The CodeHQ mark: a fortress that reads as an H, with a terminal cursor lit in
+ * its gate. Used by the auth, settings and sidebar modules next to the wordmark,
+ * which names it for screen readers. Inline, so it also shows when the app is
+ * served from a path prefix; keep the shapes in step with public/logo.svg.
  */
 export function BrandMark({ className }: BrandMarkProps) {
   return (
-    <span className={cn('flex flex-shrink-0 items-center justify-center bg-primary/90 text-primary-foreground shadow-sm', className)}>
-      <svg
-        viewBox="0 0 32 32"
-        className="h-full w-full"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M8.5 7.5v18" />
-        <path d="M8.5 7.5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15" />
-        <path d="m13 10.75 2.75 2.5L13 15.75" />
-        <path d="M17.75 15.75h2.75" />
+    <span
+      className={cn(
+        'flex flex-shrink-0 items-center justify-center bg-gradient-to-br from-[#2b2a5e] to-[#12112b] shadow-sm ring-1 ring-inset ring-white/10',
+        className,
+      )}
+    >
+      <svg viewBox="0 0 32 32" className="h-[81.25%] w-[81.25%]" aria-hidden="true">
+        <path fill="#f8f7ff" d="M4 4h2v4h4V4h2v8h8V4h2v4h4V4h2v24h-8V18h-8v10H4z" />
+        <path fill="#ffb224" d="M14 20h4v8h-4z" />
       </svg>
     </span>
   );

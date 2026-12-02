@@ -1,7 +1,7 @@
 // Service Worker for the CodeHQ PWA
 // Cache only manifest (needed for PWA install). HTML and JS are never pre-cached
 // so a rebuild + refresh always picks up the latest assets.
-const CACHE_NAME = 'claude-ui-v2';
+const CACHE_NAME = 'codehq-v1';
 const urlsToCache = [
   '/manifest.json'
 ];
@@ -85,7 +85,7 @@ self.addEventListener('push', event => {
   const options = {
     body: payload.body || '',
     icon: '/logo-256.png',
-    badge: '/logo-128.png',
+    badge: '/icons/badge-96x96.png',
     data: payload.data || {},
     tag: payload.data?.tag || `${payload.data?.sessionId || 'global'}:${payload.data?.code || 'default'}`,
     renotify: true
