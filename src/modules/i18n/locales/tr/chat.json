@@ -221,7 +221,8 @@
       "tooLarge": "{{maxSize}} MB sınırını aşıyor",
       "tooMany": "{{maxCount}} dosya sınırını aşıyor",
       "dismiss": "Kapat"
-    }
+    },
+    "routeSessionUnresolved": "Bu konuşma hâlâ yükleniyor. Kısa bir süre bekleyin veya kenar çubuğundan yeniden açıp tekrar gönderin."
   },
   "composer": {
     "reasoning": "Düşünme",
