@@ -4,6 +4,29 @@ All notable changes to CodeHQ are documented in this file. Versions follow [Sema
 
 ## Unreleased
 
+Includes selected changes from CloudCLI UI 1.37.12 to 1.37.14 and later.
+
+### New Features
+
+* **chat:** quote part of a reply into the composer or a new session
+* **sessions:** a chat started in CodeHQ takes the title Claude gives it; names you typed stay
+* **shell:** a terminal without a client is ended after 30 minutes without output, no longer while it is still working
+* **sidebar:** collapse projects in the archive
+* **models:** Opus 5.6, Sonnet 5.6 and MiniMax M4, and custom model ids that contain spaces
+
+### Bug Fixes
+
+* **chat:** a message sent while a conversation is loading no longer goes to another one
+* **chat:** text of sessions that stream at the same time no longer mixes
+* **chat:** editing the first prompt of a Claude session continues the edited conversation
+* **chat:** a sent message shows once when the browser and server clocks disagree
+* **chat:** the transcript no longer jumps while scrolling up or loading older messages
+* **chat:** show question answers as they arrive, text in wrapped MCP results, and why a fork failed
+* **chat:** name a missing project folder instead of reporting a missing CLI
+* **shell:** several pasted lines arrive as one paste
+* **workspace:** the composer returns to the bottom when the mobile keyboard hides
+* **update:** a pre-release suffix no longer makes a build look outdated
+
 ### Security
 
 * **auth:** refuse calls and WebSocket upgrades from other sites; list more addresses in `CLOUDCLI_ALLOWED_ORIGINS`
@@ -27,6 +50,7 @@ All notable changes to CodeHQ are documented in this file. Versions follow [Sema
 
 ### Upgrade notes
 
+* Sessions gain the column `name_is_provisional`. Existing names stay. To go back to an earlier version, run `server/modules/database/migrations/session-name-placeholder.rollback.sql` as described in the file.
 * The database gains the table `revoked_tokens`. To go back to an earlier version, run `server/modules/database/migrations/revoked-tokens.rollback.sql` as described in the file.
 * Projects gain the column `settings_trust`. Existing projects stay trusted; new ones, and archived ones that are added again, ask once. To go back, run `server/modules/database/migrations/project-settings-trust.rollback.sql` as described in the file.
 * Agent API runs of Claude in a project nobody trusted yet, a fresh clone included, use the user's settings only.
