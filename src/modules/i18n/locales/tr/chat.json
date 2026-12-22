@@ -516,7 +516,8 @@
     "clearContextConfirm": "Bu oturumun bağlamı temizlensin mi? Konuşma burada kalır, ancak sonraki mesaj sıfırdan başlar.",
     "clearContextEmpty": "Bağlam zaten temiz.",
     "clearContextFailed": "Bağlam temizlenemedi: {{message}}",
-    "clearContextUnsupported": "Bu sağlayıcıda bağlam temizlenemiyor."
+    "clearContextUnsupported": "Bu sağlayıcıda bağlam temizlenemiyor.",
+    "forkFailed": "Bu mesajdan çatallanamadı: {{message}}"
   },
   "modelLibrary": {
     "effortLevels": "Akıl yürütme seviyeleri",
