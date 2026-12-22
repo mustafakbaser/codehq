@@ -337,5 +337,8 @@
     "customModelsOnlyHint": "모든 모델 선택기에서 {{provider}} 기본 제공 모델을 숨기고 첫 번째 내 모델을 기본값으로 설정합니다. 모델을 추가하기 전까지는 기본 제공 모델이 계속 표시됩니다.",
     "builtInModelsHidden": "'내 모델만 사용'이 켜져 있는 동안 모델 선택기에서 숨겨집니다.",
     "customModelsOnlyFailed": "이 설정을 변경할 수 없습니다."
+  },
+  "misc": {
+    "forkFailed": "이 메시지에서 분기하지 못했습니다. {{message}}"
   }
 }
