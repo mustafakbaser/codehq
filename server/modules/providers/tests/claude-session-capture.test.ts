@@ -51,6 +51,7 @@ async function runOneTurn(streamedId: string, runOptions: AnyRecord = {}): Promi
     getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
+    isProjectSettingsTrusted: async () => false,
     createQuery,
   };
   const writer = {

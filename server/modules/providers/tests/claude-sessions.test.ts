@@ -2412,7 +2412,7 @@ async function withAppStartedSession(
   runTest: (context: { transcriptPath: string; synchronizer: ClaudeSessionSynchronizer }) => Promise<void>,
 ): Promise<void> {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-placeholder-'));
-  const workspacePath = path.join(tmp, 'workspace');
+  const workspacePath = path.join(tmp, '.claude', 'projects', 'workspace');
   await mkdir(workspacePath, { recursive: true });
   const restoreHomeDir = patchHomeDir(tmp);
 

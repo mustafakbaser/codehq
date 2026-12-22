@@ -73,6 +73,7 @@ async function runCursorTurn(lines: object[]): Promise<string[]> {
       getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
       normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
       isProviderInstalled: async () => true,
+      isProjectSettingsTrusted: async () => false,
     };
     const writer = {
       userId: null,
