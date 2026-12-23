@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 
 import { migrateProjectSettingsTrust } from '@/modules/database/migrations/project-settings-trust.migration.js';
 import { migrateRevokedTokens } from '@/modules/database/migrations/revoked-tokens.migration.js';
+import { migrateSessionNamePlaceholder } from '@/modules/database/migrations/session-name-placeholder.migration.js';
 import { migrateSessionReads } from '@/modules/database/migrations/session-reads.migration.js';
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
@@ -562,6 +563,7 @@ export const runMigrations = (db: Database) => {
     addSessionModelColumn(db);
     addSessionEffortColumn(db);
     addSessionPermissionModeColumn(db);
+    migrateSessionNamePlaceholder(db);
     addForkedFromSessionIdColumn(db);
     // Create after legacy session-table repairs so the foreign key names the canonical app id.
     db.exec(SESSION_PINS_TABLE_SCHEMA_SQL);

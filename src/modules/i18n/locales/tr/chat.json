@@ -221,7 +221,8 @@
       "tooLarge": "{{maxSize}} MB sınırını aşıyor",
       "tooMany": "{{maxCount}} dosya sınırını aşıyor",
       "dismiss": "Kapat"
-    }
+    },
+    "routeSessionUnresolved": "Bu konuşma hâlâ yükleniyor. Kısa bir süre bekleyin veya kenar çubuğundan yeniden açıp tekrar gönderin."
   },
   "composer": {
     "reasoning": "Düşünme",
@@ -411,6 +412,14 @@
     "forkFromHere": "Buradan çatalla",
     "answeredBy": "{{model}} tarafından yanıtlandı"
   },
+  "quote": {
+    "reply": "Yanıtta alıntıla",
+    "replyInNewSession": "Yeni oturumda alıntıla",
+    "copy": "Kopyala",
+    "menuLabel": "Seçili metin eylemleri",
+    "goToSource": "Alıntılanan mesaja git",
+    "untitledSource": "önceki oturum"
+  },
   "export": {
     "trigger": "Sohbeti dışa aktar",
     "heading": "Şu biçimde dışa aktar",
@@ -507,7 +516,8 @@
     "clearContextConfirm": "Bu oturumun bağlamı temizlensin mi? Konuşma burada kalır, ancak sonraki mesaj sıfırdan başlar.",
     "clearContextEmpty": "Bağlam zaten temiz.",
     "clearContextFailed": "Bağlam temizlenemedi: {{message}}",
-    "clearContextUnsupported": "Bu sağlayıcıda bağlam temizlenemiyor."
+    "clearContextUnsupported": "Bu sağlayıcıda bağlam temizlenemiyor.",
+    "forkFailed": "Bu mesajdan çatallanamadı: {{message}}"
   },
   "modelLibrary": {
     "effortLevels": "Akıl yürütme seviyeleri",

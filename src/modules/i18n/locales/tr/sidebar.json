@@ -213,7 +213,9 @@
     "restoreProject": "Çalışma alanını geri yükle",
     "restoreAction": "Geri yükle",
     "restore": "Oturumu geri yükle",
-    "deletePermanently": "Kalıcı olarak sil"
+    "deletePermanently": "Kalıcı olarak sil",
+    "collapseProject": "{{project}} projesini daralt",
+    "expandProject": "{{project}} projesini genişlet"
   },
   "sessionOptions": {
     "title": "Oturum seçenekleri",
